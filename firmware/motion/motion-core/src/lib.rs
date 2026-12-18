@@ -1,8 +1,13 @@
+#![no_std]
+
+use core::cmp::min;
+use core::convert::From;
+
 //! Stepper coil math for one H-bridge board.
 //!
 //! Positions are absolute phase counts. One motor revolution is
 //! [`COUNTS_PER_REV`] counts, and the electrical cycle the coils repeat on
-//! is [`ELECTRICAL_PERIOD`] counts. The duty table and the direction rules
+//! is [`ELECTRICAL_PERIOD`] counts. The duty table and direction rules
 //! match the existing `stepper_point` driver.
 
 mod lut {
