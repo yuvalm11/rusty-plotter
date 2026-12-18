@@ -1,4 +1,3 @@
-#![no_std]
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct MotionSegment {
@@ -45,7 +44,7 @@ impl<const N: usize> SegmentQueue<N> {
     }
 
     pub fn peek(&self) -> Option<&MotionSegment> {
-        self.buffer[self.head].map(|s| &s)
+        self.buffer[self.head].as_ref()
     }
 
     pub fn clear(&mut self) {

@@ -148,3 +148,6 @@ mod tests {
         assert!(SINE_LUT.iter().all(|sample| *sample <= PWM_PERIOD));
     }
 }
+
+pub mod queue;
+pub use queue::{MotionSegment, SegmentQueue};
