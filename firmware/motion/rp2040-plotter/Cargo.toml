@@ -1,0 +1,13 @@
+[package]
+name = "rp2040-plotter"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[dependencies]
+cortex-m = "0.7"
+cortex-m-rt = "0.7"
+panic-halt = "0.2"
+rp2040-hal = { version = "0.10", features = ["rt", "critical-section-impl"] }
+a4950-driver = { path = "../a4950-driver" }
+motion-core = { path = "../motion-core" }

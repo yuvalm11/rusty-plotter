@@ -1,3 +1,4 @@
 [workspace]
 resolver = "2"
-members = ["motion-core", "a4950-driver"]
+members = ["motion-core", "a4950-driver", "rp2040-plotter"]
+default-members = ["motion-core", "a4950-driver"]
