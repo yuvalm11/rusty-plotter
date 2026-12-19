@@ -75,3 +75,47 @@ fn idle_modes_produce_distinct_signals() {
         }
     );
 }
+
+#[test]
+fn dual_coil_pins_match_a4950_truth_table() {
+    use a4950_driver::{to_dual_coil_pins, CoilPins, DualCoilPins, PinLevel};
+
+    let active = PhaseOutput {
+        a: CoilDrive {
+            duty: PWM_PERIOD + 100,
+            direction: CoilDirection::Up,
+        },
+        b: CoilDrive {
+            duty: 400,
+            direction: CoilDirection::Down,
+        },
+    };
+    assert_eq!(
+        to_dual_coil_pins(Some(active), IdleMode::Coast),
+        DualCoilPins {
+            coil_a: CoilPins {
+                in1: PinLevel::Pwm(PWM_PERIOD),
+                in2: PinLevel::Low,
+            },
+            coil_b: CoilPins {
+                in1: PinLevel::Low,
+                in2: PinLevel::Pwm(400),
+            },
+        }
+    );
+
+    assert_eq!(
+        to_dual_coil_pins(None, IdleMode::Coast).coil_a,
+        CoilPins {
+            in1: PinLevel::Low,
+            in2: PinLevel::Low,
+        }
+    );
+    assert_eq!(
+        to_dual_coil_pins(None, IdleMode::Brake).coil_a,
+        CoilPins {
+            in1: PinLevel::High,
+            in2: PinLevel::High,
+        }
+    );
+}

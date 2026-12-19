@@ -65,3 +65,80 @@ pub fn to_a4950_signals(phase_output: Option<PhaseOutput>, idle_mode: IdleMode) 
         },
     }
 }
+
+/// Explicit pin-level state for an A4950 input (`IN1` or `IN2`).
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum PinLevel {
+    Low,
+    High,
+    Pwm(u16),
+}
+
+/// Hardware `IN1`/`IN2` drive pair for a single A4950 coil.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct CoilPins {
+    pub in1: PinLevel,
+    pub in2: PinLevel,
+}
+
+/// Dual-coil A4950 `IN1`/`IN2` outputs for coils A and B.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct DualCoilPins {
+    pub coil_a: CoilPins,
+    pub coil_b: CoilPins,
+}
+
+fn coil_to_pins(drive: motion_core::CoilDrive) -> CoilPins {
+    let duty = drive.duty.min(PWM_PERIOD);
+    match drive.direction {
+        CoilDirection::Up => CoilPins {
+            in1: PinLevel::Pwm(duty),
+            in2: PinLevel::Low,
+        },
+        CoilDirection::Down => CoilPins {
+            in1: PinLevel::Low,
+            in2: PinLevel::Pwm(duty),
+        },
+        CoilDirection::Off => CoilPins {
+            in1: PinLevel::Low,
+            in2: PinLevel::Low,
+        },
+    }
+}
+
+/// Translates optional [`PhaseOutput`] and [`IdleMode`] into explicit A4950 `IN1`/`IN2` pin states.
+///
+/// - Active `Up`: `IN1 = Pwm(duty)`, `IN2 = Low`
+/// - Active `Down`: `IN1 = Low`, `IN2 = Pwm(duty)`
+/// - Active `Off`: `IN1 = Low`, `IN2 = Low`
+/// - Idle `Coast`: both coils `Low`/`Low`
+/// - Idle `Brake`: both coils `High`/`High`
+/// - Idle `HoldCurrent`: both coils `Pwm(PWM_PERIOD)`/`Low` (verify against `VREF` current limit on bench)
+pub fn to_dual_coil_pins(phase_output: Option<PhaseOutput>, idle_mode: IdleMode) -> DualCoilPins {
+    match phase_output {
+        Some(outputs) => DualCoilPins {
+            coil_a: coil_to_pins(outputs.a),
+            coil_b: coil_to_pins(outputs.b),
+        },
+        None => {
+            let idle = match idle_mode {
+                IdleMode::Coast => CoilPins {
+                    in1: PinLevel::Low,
+                    in2: PinLevel::Low,
+                },
+                IdleMode::Brake => CoilPins {
+                    in1: PinLevel::High,
+                    in2: PinLevel::High,
+                },
+                IdleMode::HoldCurrent => CoilPins {
+                    in1: PinLevel::Pwm(PWM_PERIOD),
+                    in2: PinLevel::Low,
+                },
+            };
+            DualCoilPins {
+                coil_a: idle,
+                coil_b: idle,
+            }
+        }
+    }
+}
