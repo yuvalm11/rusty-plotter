@@ -1,8 +1,18 @@
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct MotionSegment {
-    target_phase: i32,
-    duration_ticks: u32,
-    amplitude: u16,
+    pub target_phase: i32,
+    pub duration_ticks: u32,
+    pub amplitude: u16,
+}
+
+impl MotionSegment {
+    pub const fn new(target_phase: i32, duration_ticks: u32, amplitude: u16) -> Self {
+        Self {
+            target_phase,
+            duration_ticks,
+            amplitude,
+        }
+    }
 }
 
 pub struct SegmentQueue<const N: usize> {
@@ -47,6 +57,7 @@ impl<const N: usize> SegmentQueue<N> {
     }
 
     pub fn clear(&mut self) {
+        self.buffer = [None; N];
         self.head = 0;
         self.tail = 0;
         self.len = 0;

@@ -3,6 +3,9 @@
 use motion_core::{CoilDirection, PhaseOutput, PWM_PERIOD};
 
 /// Idle behavior for the motor when there is no active segment.
+///
+/// Exact A4950 `IN1`/`IN2` truth-table behavior depends on how the RP2040 HAL
+/// wires PWM and direction pins; confirm against your schematic before flashing.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum IdleMode {
     HoldCurrent,
@@ -10,8 +13,14 @@ pub enum IdleMode {
     Coast,
 }
 
-/// A4950 control outputs: `(pwm_a, pwm_b, dir_a, dir_b)`.
-pub type A4950Signals = (u16, u16, bool, bool);
+/// Named A4950 control outputs for coils A and B.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct A4950Signals {
+    pub pwm_a: u16,
+    pub pwm_b: u16,
+    pub dir_a: bool,
+    pub dir_b: bool,
+}
 
 /// Converts an optional [`PhaseOutput`] to A4950 PWM duties and direction flags.
 pub fn to_a4950_signals(phase_output: Option<PhaseOutput>, idle_mode: IdleMode) -> A4950Signals {
@@ -27,12 +36,32 @@ pub fn to_a4950_signals(phase_output: Option<PhaseOutput>, idle_mode: IdleMode) 
                 CoilDirection::Up => true,
                 CoilDirection::Down | CoilDirection::Off => false,
             };
-            (duty_a, duty_b, dir_a, dir_b)
+            A4950Signals {
+                pwm_a: duty_a,
+                pwm_b: duty_b,
+                dir_a,
+                dir_b,
+            }
         }
         None => match idle_mode {
-            IdleMode::HoldCurrent => (PWM_PERIOD, PWM_PERIOD, false, false),
-            IdleMode::Brake => (0, 0, true, true),
-            IdleMode::Coast => (0, 0, false, false),
+            IdleMode::HoldCurrent => A4950Signals {
+                pwm_a: PWM_PERIOD,
+                pwm_b: PWM_PERIOD,
+                dir_a: false,
+                dir_b: false,
+            },
+            IdleMode::Brake => A4950Signals {
+                pwm_a: 0,
+                pwm_b: 0,
+                dir_a: true,
+                dir_b: true,
+            },
+            IdleMode::Coast => A4950Signals {
+                pwm_a: 0,
+                pwm_b: 0,
+                dir_a: false,
+                dir_b: false,
+            },
         },
     }
 }
