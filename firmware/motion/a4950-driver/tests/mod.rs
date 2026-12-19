@@ -23,7 +23,10 @@ fn maps_phase_output_and_clamps_duty() {
 
 #[test]
 fn idle_modes_produce_distinct_signals() {
-    assert_eq!(to_a4950_signals(None, IdleMode::Coast), (0, 0, false, false));
+    assert_eq!(
+        to_a4950_signals(None, IdleMode::Coast),
+        (0, 0, false, false)
+    );
     assert_eq!(to_a4950_signals(None, IdleMode::Brake), (0, 0, true, true));
     assert_eq!(
         to_a4950_signals(None, IdleMode::HoldCurrent),

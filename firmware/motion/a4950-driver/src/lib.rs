@@ -14,10 +14,7 @@ pub enum IdleMode {
 pub type A4950Signals = (u16, u16, bool, bool);
 
 /// Converts an optional [`PhaseOutput`] to A4950 PWM duties and direction flags.
-pub fn to_a4950_signals(
-    phase_output: Option<PhaseOutput>,
-    idle_mode: IdleMode,
-) -> A4950Signals {
+pub fn to_a4950_signals(phase_output: Option<PhaseOutput>, idle_mode: IdleMode) -> A4950Signals {
     match phase_output {
         Some(outputs) => {
             let duty_a = outputs.a.duty.min(PWM_PERIOD);

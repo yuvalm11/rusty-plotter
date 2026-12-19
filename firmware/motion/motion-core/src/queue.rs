@@ -1,4 +1,3 @@
-
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct MotionSegment {
     target_phase: i32,
@@ -65,6 +64,11 @@ impl<const N: usize> SegmentQueue<N> {
         self.len == N
     }
 }
+impl<const N: usize> Default for SegmentQueue<N> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -85,9 +89,21 @@ mod tests {
     #[test]
     fn test_fifo_order() {
         let mut queue = SegmentQueue::<3>::new();
-        let segment1 = MotionSegment { target_phase: 10, duration_ticks: 100, amplitude: 50 };
-        let segment2 = MotionSegment { target_phase: 20, duration_ticks: 200, amplitude: 60 };
-        let segment3 = MotionSegment { target_phase: 30, duration_ticks: 300, amplitude: 70 };
+        let segment1 = MotionSegment {
+            target_phase: 10,
+            duration_ticks: 100,
+            amplitude: 50,
+        };
+        let segment2 = MotionSegment {
+            target_phase: 20,
+            duration_ticks: 200,
+            amplitude: 60,
+        };
+        let segment3 = MotionSegment {
+            target_phase: 30,
+            duration_ticks: 300,
+            amplitude: 70,
+        };
 
         queue.push(segment1).unwrap();
         queue.push(segment2).unwrap();
@@ -101,8 +117,16 @@ mod tests {
     #[test]
     fn test_full_push() {
         let mut queue = SegmentQueue::<2>::new();
-        let segment1 = MotionSegment { target_phase: 10, duration_ticks: 100, amplitude: 50 };
-        let segment2 = MotionSegment { target_phase: 20, duration_ticks: 200, amplitude: 60 };
+        let segment1 = MotionSegment {
+            target_phase: 10,
+            duration_ticks: 100,
+            amplitude: 50,
+        };
+        let segment2 = MotionSegment {
+            target_phase: 20,
+            duration_ticks: 200,
+            amplitude: 60,
+        };
 
         queue.push(segment1).unwrap();
         queue.push(segment2).unwrap();
@@ -114,7 +138,13 @@ mod tests {
     #[test]
     fn test_clear() {
         let mut queue = SegmentQueue::<2>::new();
-        queue.push(MotionSegment { target_phase: 10, duration_ticks: 100, amplitude: 50 }).unwrap();
+        queue
+            .push(MotionSegment {
+                target_phase: 10,
+                duration_ticks: 100,
+                amplitude: 50,
+            })
+            .unwrap();
         queue.clear();
         assert_eq!(queue.len(), 0);
     }
