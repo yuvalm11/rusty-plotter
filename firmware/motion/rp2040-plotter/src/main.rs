@@ -12,7 +12,7 @@ use hal::pwm::{Channel, FreeRunning, Slice, SliceId, Slices};
 use hal::sio::Sio;
 use hal::timer::Timer;
 use hal::watchdog::Watchdog;
-use motion_core::{phase_output, SegmentQueue};
+use motion_core::{phase_output, SegmentQueue, PWM_PERIOD};
 use panic_halt as _;
 use rp2040_hal as hal;
 
@@ -41,7 +41,10 @@ where
         let duty = match level {
             PinLevel::Low => 0,
             PinLevel::High => self.top,
-            PinLevel::Pwm(duty) => duty.min(self.top),
+            PinLevel::Pwm(duty) => {
+                let clamped = duty.min(PWM_PERIOD);
+                ((u32::from(clamped) * u32::from(self.top)) / u32::from(PWM_PERIOD)) as u16
+            }
         };
         let _ = self.channel.set_duty_cycle(duty);
     }
