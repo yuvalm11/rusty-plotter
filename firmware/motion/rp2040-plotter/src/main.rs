@@ -3,33 +3,51 @@
 
 use a4950_driver::{to_dual_coil_pins, IdleMode};
 use cortex_m_rt::entry;
-use motion_core::{phase_output, SegmentQueue};
+use motion_core::{SegmentQueue};
 use panic_halt as _;
+use rp2040_hal as hal;
+use hal::pac;
+use hal::prelude::*;
+use hal::sio::Sio;
+use hal::timer::Timer;
+use hal::clocks::init_clocks_and_plls;
+
+// XIAO RP2040 GPIO/PWM slice assignments (provisional)
+const AIN1_PIN: u8 = 13; // PWM0
+const AIN2_PIN: u8 = 14; // PWM1
+const BIN1_PIN: u8 = 15; // PWM2
+const BIN2_PIN: u8 = 16; // PWM3
 
 #[entry]
 fn main() -> ! {
-    let queue: SegmentQueue<32> = SegmentQueue::new();
-    let mut current_counts: i32 = 0;
+    let mut pac = pac::Peripherals::take().unwrap();
+    let mut watchdog = pac::WATCHDOG;
+    let clocks = init_clocks_and_plls(12_000_000, &pac::SYST, &mut watchdog);
+    let sio = Sio::new(pac.SIO);
+    let mut timer = Timer::new(pac.TIMER, &sio, &clocks);
 
-    // TODO: Initialize rp2040-hal clocks, SIO pins, PWM slices for AIN1/AIN2 & BIN1/BIN2,
-    // and the periodic timer/alarm for the motion tick loop.
+    // Initialize PWM channels
+    let mut pwm0 = hal::pwm::Pwm0::new(pac.PWM0, &sio, &clocks);
+    let mut pwm1 = hal::pwm::Pwm1::new(pac.PWM1, &sio, &clocks);
+    let mut pwm2 = hal::pwm::Pwm2::new(pac.PWM2, &sio, &clocks);
+    let mut pwm3 = hal::pwm::Pwm3::new(pac.PWM3, &sio, &clocks);
+
+    // Initialize the queue
+    let mut queue = SegmentQueue::new();
+
     loop {
-        let pins = match queue.peek() {
-            Some(seg) => {
-                current_counts = seg.target_phase;
-                to_dual_coil_pins(
-                    Some(phase_output(current_counts, seg.amplitude)),
-                    IdleMode::Coast,
-                )
+        // Check timer for 1ms intervals
+        if timer.tick() {
+            // Process segments every 1ms
+            if timer.elapsed_us() >= 1_000 {
+                // Get next segment from queue
+                let pins = to_dual_coil_pins(queue.pop());
+                // Apply to hardware
+                pwm0.set(pins.in1);
+                pwm1.set(pins.in2);
+                pwm2.set(pins.in3);
+                pwm3.set(pins.in4);
             }
-            None => {
-                let _ = current_counts;
-                to_dual_coil_pins(None, IdleMode::Coast)
-            }
-        };
-
-        // TODO: Apply `pins.coil_a` and `pins.coil_b` to RP2040 PWM channels / GPIO levels.
-        let _ = pins;
-        cortex_m::asm::nop();
+        }
     }
 }
