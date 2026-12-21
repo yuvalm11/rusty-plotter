@@ -390,6 +390,7 @@ dependencies = [
  "a4950-driver",
  "cortex-m",
  "cortex-m-rt",
+ "embedded-hal 1.0.0",
  "motion-core",
  "panic-halt",
  "rp2040-hal",
