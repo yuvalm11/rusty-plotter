@@ -1,0 +1,25 @@
+[package]
+name = "pen"
+version = "0.1.0"
+edition = "2021"
+description = "Firmware for the pen-lift servo board"
+
+[[bin]]
+name = "pen"
+path = "src/main.rs"
+test = false
+bench = false
+
+[dependencies]
+board.workspace = true
+motion-core.workspace = true
+protocol.workspace = true
+embassy-rp.workspace = true
+embassy-executor.workspace = true
+embassy-time.workspace = true
+embassy-futures.workspace = true
+cortex-m.workspace = true
+cortex-m-rt.workspace = true
+critical-section.workspace = true
+panic-reset.workspace = true
+fixed.workspace = true

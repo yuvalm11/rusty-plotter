@@ -1,9 +1,0 @@
-[package]
-name = "a4950-driver"
-version = "0.1.0"
-edition = "2021"
-description = "A4950 driver for stepper motors"
-license = "MIT"
-
-[dependencies]
-motion-core = { path = "../motion-core" }

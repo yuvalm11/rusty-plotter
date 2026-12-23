@@ -1,0 +1,5 @@
+[workspace]
+resolver = "2"
+members = ["crates/motion-core", "crates/protocol"]
+# The firmware is its own workspace because it builds for thumbv6m-none-eabi.
+exclude = ["firmware"]

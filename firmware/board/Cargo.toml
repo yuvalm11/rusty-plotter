@@ -1,0 +1,16 @@
+[package]
+name = "board"
+version = "0.1.0"
+edition = "2021"
+description = "Shared XIAO RP2040 support: USB link, tick timer, frame counter"
+
+[dependencies]
+protocol.workspace = true
+embassy-rp.workspace = true
+embassy-usb.workspace = true
+embassy-time.workspace = true
+embassy-sync.workspace = true
+embassy-futures.workspace = true
+cortex-m.workspace = true
+cortex-m-rt.workspace = true
+critical-section.workspace = true
