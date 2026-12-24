@@ -7,7 +7,6 @@ const SKIP = new Set(["defs", "clipPath", "mask", "symbol", "marker", "pattern",
 
 const num = (el: Element, name: string) => parseFloat(el.getAttribute(name) ?? "0") || 0;
 
-/** Equivalent path data for basic shapes. */
 function shapeToPath(el: Element): string | null {
   switch (el.localName) {
     case "path":
@@ -59,7 +58,6 @@ function normalizedSegments(el: Element): Segment[] {
   return path.abs().unarc().unshort().segments;
 }
 
-/** Subdivide a cubic Bezier until it is within `tolerance` of a straight line. */
 function flattenCubic(p0: Vec2, p1: Vec2, p2: Vec2, p3: Vec2, tolerance: number, out: Polyline, depth = 0) {
   const mid: Vec2 = [(p0[0] + 3 * p1[0] + 3 * p2[0] + p3[0]) / 8, (p0[1] + 3 * p1[1] + 3 * p2[1] + p3[1]) / 8];
   const chord: Vec2 = [(p0[0] + p3[0]) / 2, (p0[1] + p3[1]) / 2];
@@ -131,11 +129,7 @@ function toPolylines(segments: Segment[], tolerance: number): Polyline[] {
   return paths;
 }
 
-/**
- * Parse SVG text into polylines in SVG user units (y down). Curves are
- * flattened so the result deviates by at most `toleranceMm` once the drawing
- * is scaled to fit `targetSize` millimetres.
- */
+/** Polylines in SVG units (y down), flat to about `toleranceMm` after scaling to `targetSize`. */
 export function parseSvg(text: string, targetSize: Vec2, toleranceMm = 0.05): Polyline[] {
   const doc = new DOMParser().parseFromString(text, "image/svg+xml");
   if (doc.getElementsByTagName("parsererror").length > 0) throw new Error("not a valid SVG file");

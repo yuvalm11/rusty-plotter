@@ -1,57 +1,40 @@
 import type { Vec2 } from "../geometry/vec";
 import type { PenTiming } from "../protocol/messages";
 
-/**
- * Everything that describes the physical machine. Defaults come from the
- * original prompter-plotter Python code (`vvelocity_motion.py`,
- * `run_plotter.py`, `servo-patch/main.cpp`).
- *
- * Coordinates are machine millimetres unless noted. The paper rectangle is
- * `[0, paperWidth] x [0, paperHeight]` in machine coordinates.
- */
+/** Machine millimetres. Defaults are from the old prompter-plotter. */
 export interface MachineConfig {
-  /** Belt travel per motor revolution: 30-tooth GT2 pulley, 2 mm pitch. */
+  /** 30-tooth GT2 pulley, 2 mm pitch. */
   mmPerRev: number;
-  /** Angle of the V rails. The Y axis is scaled by sin(angle), as in the original kinematics. */
+  /** V-rail angle. Y is scaled by sin(angle). Homing's Y correction uses tan. */
   armAngleDeg: number;
   invertA: boolean;
   invertB: boolean;
-  /** Coil current as a fraction of full scale. */
+  /** Fraction of full coil current. */
   motorCurrent: number;
 
   drawSpeed: number;
   travelSpeed: number;
   drawAccel: number;
   travelAccel: number;
-  /** Grbl-style junction deviation: how far a corner may be rounded, in mm. */
+  /** How far a corner may be rounded, mm. */
   junctionDeviation: number;
 
-  /** Time the carriages wait after a pen-down command. */
   penDownMs: number;
-  /** Time the carriages wait after a pen-up command. */
   penUpMs: number;
   pen: PenTiming;
 
   paperWidth: number;
   paperHeight: number;
-  /**
-   * Paper coordinates (u right, v down, as shown in the app) from machine
-   * coordinates: u = flipX ? width - x : x, v = flipY ? height - y : y.
-   * The original SVG import used both flips; its image import used only
-   * flipY. Plot the calibration pattern to check which is right.
-   */
+  /** u = flipX ? width - x : x, v = flipY ? height - y : y. Check with the calibration pattern. */
   flipX: boolean;
   flipY: boolean;
-  /** Reachable area, machine coordinates. */
   reach: Vec2[];
-  /** Where the pen goes after a job, machine coordinates. */
   park: Vec2;
 
   homeSpeed: number;
-  /** Distance between the two limit switches along X, measured with the carriages at the homing spread. */
+  /** Distance between the limit switches along X, at the homing spread. */
   homeSpan: number;
   homeOffset: Vec2;
-  /** Position assigned after homing. */
   homePosition: Vec2;
 }
 

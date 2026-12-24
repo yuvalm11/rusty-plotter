@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { distance, Polyline, Vec2 } from "../geometry/vec";
 import { DEFAULT_CONFIG, MachineConfig } from "./config";
 import { Kinematics } from "./kinematics";
-import { jobSteps, junctionSpeed, plan, Trajectory } from "./planner";
+import { jobSteps, junctionSpeed, plan, resumePoint, Trajectory } from "./planner";
 import { SampleStream } from "./stream";
 
 const config: MachineConfig = { ...DEFAULT_CONFIG, drawSpeed: 50, drawAccel: 500, travelSpeed: 100, travelAccel: 1000 };
@@ -104,7 +104,7 @@ describe("planner", () => {
   });
 
   it("builds jobs as travel, pen down, draw, pen up", () => {
-    const steps = jobSteps([[[10, 10], [20, 10]]], true, config, { park: [0, 0] });
+    const steps = jobSteps([[[10, 10], [20, 10]]], true, config, [0, 0]);
     expect(steps.map((s) => (s.kind === "pen" ? `pen-${s.down ? "down" : "up"}` : s.penDown ? "draw" : "travel"))).toEqual([
       "pen-up",
       "travel",
@@ -118,6 +118,22 @@ describe("planner", () => {
     expect(pen[0]).toBe(false);
     expect(pen.some(Boolean)).toBe(true);
     expect(trajectory.sample(trajectory.duration).penDown).toBe(false);
+  });
+
+  it("resumes a stroke from the point where the pen stopped", () => {
+    const strokes: [number, number][][] = [
+      [[0, 0], [100, 0]],
+      [[100, 0], [100, 40]],
+    ];
+    const mid = resumePoint(strokes, 0, true, [40, 0]);
+    expect(mid).toEqual({ fromStroke: 0, cut: [[40, 0], [100, 0]] });
+    const off = resumePoint(strokes, 0, true, [40, 10]);
+    expect(off).toEqual({ fromStroke: 0, cut: [[40, 0], [100, 0]] });
+    const done = resumePoint(strokes, 0, false, [100, 0]);
+    expect(done).toEqual({ fromStroke: 1, cut: null });
+    const traveling = resumePoint(strokes, 1, false, [20, 0]);
+    expect(traveling).toEqual({ fromStroke: 1, cut: null });
+    expect(resumePoint(strokes, 2, false, [100, 40])).toEqual({ fromStroke: 2, cut: null });
   });
 });
 

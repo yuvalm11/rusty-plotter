@@ -1,18 +1,17 @@
 #![no_std]
 #![no_main]
 
-//! Pen lift: plays the pen up/down stream in lockstep with the motor boards
-//! and runs the continuous-rotation servo against the pen-up switch.
+//! Pen lift: the sample stream plus a continuous-rotation servo.
 
 use core::cell::RefCell;
 
 use board::tick;
 use critical_section::Mutex;
 use embassy_futures::join::join;
-use embassy_rp::gpio::{Input, Level, Output, Pull};
+use embassy_rp::gpio::{Input, Pull};
 use embassy_rp::interrupt;
 use embassy_rp::pwm::{self, Pwm, SetDutyCycle};
-use embassy_time::{Instant, Timer};
+use embassy_time::Instant;
 use motion_core::{Channel, FrameClock, Pen, PenConfig, State};
 use panic_reset as _;
 use protocol::{flags, nack, Command, Report, Role, Status, MAX_SAMPLES_PER_MESSAGE, PROTOCOL_VERSION};
@@ -186,7 +185,6 @@ async fn main(_spawner: embassy_executor::Spawner) {
     servo_config.compare_b = PenConfig::DEFAULT.stop_us;
     let servo = Pwm::new_output_b(p.PWM_SLICE1, p.PIN_3, servo_config); // D10
     let up_switch = Input::new(p.PIN_26, Pull::Up); // D0
-    let mut led = Output::new(p.PIN_16, Level::High); // green, active low
 
     critical_section::with(|cs| {
         PEN.borrow_ref_mut(cs).replace(PenBoard {
@@ -200,17 +198,13 @@ async fn main(_spawner: embassy_executor::Spawner) {
     });
     tick::start(TICK_US);
 
-    let heartbeat = async {
-        loop {
-            let state = critical_section::with(|cs| PEN.borrow_ref(cs).as_ref().map(|p| p.channel.state()));
-            led.toggle();
-            Timer::after_millis(match state {
-                Some(State::Running) => 50,
-                Some(State::Faulted(_)) => 1000,
-                _ => 250,
-            })
-            .await;
+    let heartbeat = board::pixel::blink(p.PIO0, p.DMA_CH0, p.PIN_12, p.PIN_11, || {
+        let state = critical_section::with(|cs| PEN.borrow_ref(cs).as_ref().map(|pen| pen.channel.state()));
+        match state {
+            Some(State::Running) => 50,
+            Some(State::Faulted(_)) => 1000,
+            _ => 250,
         }
-    };
+    });
     join(board::serve(p.USB, Role::Pen, &Link), heartbeat).await;
 }

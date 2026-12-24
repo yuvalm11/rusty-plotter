@@ -14,12 +14,7 @@ import {
 } from "../protocol/messages";
 import type { Transport } from "./transport";
 
-/**
- * A stand-in for the three boards that behaves like the firmware
- * (`crates/motion-core/src/channel.rs`), so the whole app can be used and
- * tested without hardware. All boards share one frame clock, like boards on
- * one USB bus.
- */
+/** Stand-in for the three boards, sharing one frame clock. */
 export class SimBus {
   private readonly t0: number;
   private readonly boards: SimBoard[] = [];
@@ -29,7 +24,6 @@ export class SimBus {
     this.t0 = now();
   }
 
-  /** Frames since the bus started (1 ms each). */
   get frame(): number {
     return Math.floor(this.now() - this.t0);
   }
@@ -38,7 +32,6 @@ export class SimBus {
     this.boards.push(board);
   }
 
-  /** Advance every board to the current frame. Called by a timer, or by tests. */
   step() {
     const frame = this.frame;
     for (const board of this.boards) board.advanceTo(frame);

@@ -1,18 +1,14 @@
 import { bounds, Polyline, Vec2 } from "./vec";
 
 export interface Placement {
-  /** Quarter turns clockwise. */
   rotation: 0 | 1 | 2 | 3;
-  /** Size relative to the largest fit inside the margins, in percent. */
   scalePercent: number;
   margin: number;
-  /** Shift from the centred position, in mm. */
   offset: Vec2;
 }
 
 export const DEFAULT_PLACEMENT: Placement = { rotation: 0, scalePercent: 100, margin: 10, offset: [0, 0] };
 
-/** Rotate, scale to fit inside the paper margins, and centre. Paper coordinates, y down. */
 export function place(paths: Polyline[], paper: Vec2, placement: Placement): Polyline[] {
   const turn = ([x, y]: Vec2): Vec2 => {
     switch (placement.rotation) {

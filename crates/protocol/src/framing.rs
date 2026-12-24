@@ -1,8 +1,4 @@
-//! Packet framing: `COBS(payload ++ crc16_le(payload)) ++ 0x00`.
-//!
-//! COBS removes every zero byte from the encoded packet, so a zero always
-//! marks the end of a packet and a receiver can resynchronise after noise or
-//! a dropped byte by waiting for the next zero.
+//! `COBS(payload ++ crc16_le(payload)) ++ 0x00`. A zero byte ends a frame.
 
 /// CRC-16/CCITT-FALSE: polynomial 0x1021, initial value 0xFFFF.
 pub fn crc16(data: &[u8]) -> u16 {
@@ -20,14 +16,11 @@ pub fn crc16(data: &[u8]) -> u16 {
     crc
 }
 
-/// Worst-case encoded size of a payload, including CRC and delimiter.
 pub const fn max_frame_len(payload_len: usize) -> usize {
     let raw = payload_len + 2;
     raw + raw / 254 + 2
 }
 
-/// Encode `payload` into `out` as one complete frame. Returns the frame
-/// length, or `None` if `out` is too small.
 pub fn encode_frame(payload: &[u8], out: &mut [u8]) -> Option<usize> {
     if out.len() < max_frame_len(payload.len()) {
         return None;
@@ -61,15 +54,11 @@ pub fn encode_frame(payload: &[u8], out: &mut [u8]) -> Option<usize> {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FrameError {
-    /// The frame did not fit in the receive buffer.
     TooLong,
-    /// Invalid COBS encoding or a frame shorter than its CRC.
     Malformed,
     BadCrc,
 }
 
-/// Decode a COBS block (without the trailing zero) in place. Returns the
-/// decoded length.
 fn cobs_decode_in_place(buf: &mut [u8]) -> Result<usize, FrameError> {
     let mut read = 0;
     let mut write = 0;
@@ -92,7 +81,6 @@ fn cobs_decode_in_place(buf: &mut [u8]) -> Result<usize, FrameError> {
     Ok(write)
 }
 
-/// Accumulates bytes from a stream and yields verified payloads.
 pub struct FrameReader<const N: usize> {
     buf: [u8; N],
     len: usize,
@@ -108,7 +96,6 @@ impl<const N: usize> FrameReader<N> {
         }
     }
 
-    /// Feed one byte. Returns a result whenever a frame delimiter arrives.
     pub fn push(&mut self, byte: u8) -> Option<Result<&[u8], FrameError>> {
         if byte != 0 {
             if self.len < N {

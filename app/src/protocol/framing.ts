@@ -58,7 +58,6 @@ function cobsDecode(block: Uint8Array): Uint8Array | null {
   return out.subarray(0, write);
 }
 
-/** Splits a byte stream into verified payloads. Corrupt frames are counted and skipped. */
 export class FrameReader {
   private buffer = new Uint8Array(1024);
   private length = 0;

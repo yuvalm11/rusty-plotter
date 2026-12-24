@@ -1,12 +1,13 @@
 import { insidePolygon, Polyline, Vec2 } from "../geometry/vec";
 import type { MachineConfig } from "../motion/config";
 import { Kinematics } from "../motion/kinematics";
-import { jobSteps, plan, Step, Trajectory } from "../motion/planner";
+import { jobSteps, plan, resumePoint, ResumePoint, Step, Trajectory } from "../motion/planner";
 import { SampleStream } from "../motion/stream";
 import { BoardState, Fault, Flags, Role, ROLE_NAMES, Status } from "../protocol/messages";
 import { Board } from "./board";
 import { Boards, describeFault, RunResult, StreamRunner } from "./runner";
 import { SimBoard, SimBus } from "./simulator";
+import { SocketTransport } from "./socket";
 import { USB_FILTER, WebSerialTransport, type Transport } from "./transport";
 
 export type Activity = "idle" | "job" | "move" | "homing";
@@ -21,7 +22,8 @@ export interface JobProgress {
   fraction: number;
   elapsed: number;
   duration: number;
-  /** Strokes before this index are fully drawn. */
+  /** Added to the current run's clock so a continuation keeps the original progress. */
+  timeOffset: number;
   stroke: number;
   outcome: "running" | "done" | "stopped" | "failed";
 }
@@ -35,14 +37,16 @@ export interface LogEntry {
 export interface MachineSnapshot {
   boards: Partial<Record<Role, BoardSnapshot>>;
   simulated: boolean;
+  /** The page is talking to boards plugged into the computer that served it. */
+  hosted: boolean;
   ready: boolean;
-  /** Pen position in paper coordinates. */
   position: Vec2 | null;
   penDown: boolean | null;
   motorsOn: boolean;
   homed: boolean;
   activity: Activity;
   job: JobProgress | null;
+  canContinue: boolean;
   speed: number;
   paused: boolean;
   log: LogEntry[];
@@ -50,7 +54,6 @@ export interface MachineSnapshot {
 
 const ROLES = [Role.MotorA, Role.MotorB, Role.Pen] as const;
 
-/** Orchestrates the three boards. The UI reads `snapshot` and calls the async actions. */
 export class Machine {
   private boards: Partial<Record<Role, Board>> = {};
   private config: MachineConfig;
@@ -60,9 +63,11 @@ export class Machine {
   private listeners = new Set<() => void>();
   private emitQueued = false;
   private speedBeforePause = 1;
+  private unfinished: { strokes: Polyline[]; point: ResumePoint } | null = null;
   snapshot: MachineSnapshot = {
     boards: {},
     simulated: false,
+    hosted: false,
     ready: false,
     position: null,
     penDown: null,
@@ -70,6 +75,7 @@ export class Machine {
     homed: false,
     activity: "idle",
     job: null,
+    canContinue: false,
     speed: 1,
     paused: false,
     log: [],
@@ -79,8 +85,6 @@ export class Machine {
     this.config = config;
     this.kinematics = new Kinematics(config);
   }
-
-  // ---- store ------------------------------------------------------------
 
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);
@@ -123,19 +127,39 @@ export class Machine {
     this.refreshDerived();
   }
 
-  // ---- connection ---------------------------------------------------------
-
   get hasWebSerial(): boolean {
     return typeof navigator !== "undefined" && "serial" in navigator;
   }
 
-  /** Ask the browser for one more board. Call from a click handler. */
   async connectSerial() {
     const port = await navigator.serial.requestPort({ filters: [USB_FILTER] });
     await this.attachPort(port);
   }
 
-  /** Reopen boards the browser already granted access to. */
+  /** Boards are on the server. Returns false when this page was not served by that host. */
+  async connectHost(): Promise<boolean> {
+    let ports: string[] = [];
+    try {
+      const response = await fetch("/api/host");
+      if (!response.ok) return false;
+      const body = await response.json();
+      if (!body || !Array.isArray(body.ports)) return false;
+      ports = body.ports;
+    } catch {
+      return false;
+    }
+    if (ports.length === 0) throw new Error("no plotter boards on the server");
+    const proto = location.protocol === "https:" ? "wss" : "ws";
+    this.update({ hosted: true });
+    await Promise.all(
+      ports.map(async (id) => {
+        const transport = await SocketTransport.open(`${proto}://${location.host}/serial/${encodeURIComponent(id)}`, id);
+        await this.attach(transport);
+      }),
+    );
+    return true;
+  }
+
   async reconnect() {
     if (!this.hasWebSerial) return;
     const ports = await navigator.serial.getPorts();
@@ -152,7 +176,6 @@ export class Machine {
 
   connectSimulator() {
     this.disconnectAll();
-    // Limit switches about 150 mm either side of the start position.
     const [aMin] = this.kinematics.toMotors([-150, 0]);
     const [, bMax] = this.kinematics.toMotors([400, 0]);
     const bus = new SimBus();
@@ -169,7 +192,17 @@ export class Machine {
     this.boards = {};
     this.bus?.stop();
     this.bus = null;
-    this.update({ boards: {}, simulated: false, ready: false, homed: false, position: null, penDown: null });
+    this.unfinished = null;
+    this.update({
+      boards: {},
+      simulated: false,
+      hosted: false,
+      ready: false,
+      homed: false,
+      position: null,
+      penDown: null,
+      canContinue: false,
+    });
   }
 
   private async attach(transport: Transport) {
@@ -243,7 +276,13 @@ export class Machine {
     const job = this.snapshot.job;
     if (this.runner && job?.outcome === "running") {
       const { time, stroke } = this.runner.playhead();
-      patch.job = { ...job, fraction: job.duration ? time / job.duration : 1, elapsed: time, stroke };
+      const elapsed = job.timeOffset + time;
+      patch.job = {
+        ...job,
+        fraction: job.duration ? Math.min(1, elapsed / job.duration) : 1,
+        elapsed,
+        stroke: stroke < 0 ? job.stroke : stroke,
+      };
     }
     this.update(patch);
   }
@@ -253,8 +292,6 @@ export class Machine {
     if (missing.length) throw new Error(`not connected: ${missing.map((r) => ROLE_NAMES[r]).join(", ")}`);
     return this.boards as Boards;
   }
-
-  // ---- motion -------------------------------------------------------------
 
   private requireIdle() {
     if (this.snapshot.activity !== "idle") throw new Error(`machine is busy (${this.snapshot.activity})`);
@@ -266,7 +303,6 @@ export class Machine {
     return position;
   }
 
-  /** Paper points outside the reachable area, if the machine is homed. */
   unreachable(points: Iterable<Vec2>): Vec2[] {
     if (!this.snapshot.homed) return [];
     const reach = this.kinematics.reachOnPaper();
@@ -275,16 +311,29 @@ export class Machine {
     return out;
   }
 
-  private async execute(activity: Activity, trajectory: Trajectory, onProgress = false): Promise<RunResult> {
+  private async execute(
+    activity: Activity,
+    trajectory: Trajectory,
+    job?: { timeOffset: number; duration: number; stroke: number },
+  ): Promise<RunResult> {
     const boards = this.requireBoards();
     const stream = new SampleStream(trajectory, this.kinematics, activity === "job" ? this.snapshot.speed : 1);
     const runner = new StreamRunner(boards, stream);
     const previous = this.snapshot.activity;
     this.runner = runner;
     this.update({
-      activity: previous === "idle" ? activity : previous,
+      activity: previous === "idle" ? activity : previous, // homing calls this for each leg
       paused: false,
-      job: onProgress ? { fraction: 0, elapsed: 0, duration: trajectory.duration, stroke: -1, outcome: "running" } : this.snapshot.job,
+      job: job
+        ? {
+            fraction: job.duration ? Math.min(1, job.timeOffset / job.duration) : 0,
+            elapsed: job.timeOffset,
+            duration: job.duration,
+            timeOffset: job.timeOffset,
+            stroke: job.stroke,
+            outcome: "running",
+          }
+        : this.snapshot.job,
     });
     try {
       return await runner.run();
@@ -295,15 +344,24 @@ export class Machine {
     }
   }
 
-  private async runSteps(activity: Activity, steps: Step[]): Promise<RunResult> {
+  private async runSteps(
+    activity: Activity,
+    steps: Step[],
+    job?: { timeOffset: number; duration: number; stroke: number },
+  ): Promise<RunResult> {
     const start = this.currentPosition();
     const trajectory = plan(steps, start, !!this.snapshot.penDown, this.config.junctionDeviation);
-    const result = await this.execute(activity, trajectory, activity === "job");
+    const timeOffset = job?.timeOffset ?? 0;
+    const planned = job && job.duration > 0 ? job.duration : trajectory.duration;
+    const progress =
+      activity === "job"
+        ? { timeOffset, duration: Math.max(planned, timeOffset + trajectory.duration), stroke: job?.stroke ?? -1 }
+        : undefined;
+    const result = await this.execute(activity, trajectory, progress);
     if (result.kind === "fault") throw new Error(describeFault(result.role, result.fault));
     return result;
   }
 
-  /** Move to a paper position at travel speed (or drawing speed if the pen is down). */
   async moveTo(target: Vec2) {
     this.requireIdle();
     const outside = this.unreachable([target]);
@@ -328,9 +386,7 @@ export class Machine {
 
   async setPen(down: boolean) {
     this.requireIdle();
-    const pen = this.requireBoards()[Role.Pen];
-    await pen.command({ type: "setPen", down }, (s) => (s.position !== 0) === down);
-    await pen.waitFor((s) => !(s.flags & Flags.PenMoving), 3000, "the pen");
+    await this.movePen(down);
   }
 
   async setMotors(on: boolean) {
@@ -344,7 +400,6 @@ export class Machine {
     }
   }
 
-  /** Declare the current position to be `paperPosition` without moving. */
   async setPosition(paperPosition: Vec2) {
     this.requireIdle();
     const boards = this.requireBoards();
@@ -355,11 +410,7 @@ export class Machine {
     this.refreshDerived();
   }
 
-  /**
-   * Homing from the original `vvelocity_motion.home`: run -X until motor A's
-   * switch closes, back off, run +X until motor B's switch closes, then use
-   * the measured span to centre the arm and define the home position.
-   */
+  /** Same sequence as `vvelocity_motion.home`. The Y correction uses tan; the kinematics use sin. */
   async home() {
     this.requireIdle();
     this.update({ activity: "homing", homed: false });
@@ -391,7 +442,7 @@ export class Machine {
         return machine();
       };
 
-      if (this.snapshot.penDown) await this.setPenDuring(false);
+      if (this.snapshot.penDown) await this.movePen(false);
       this.log("Homing: seeking motor A switch");
       const [x1, y1] = await seek(Role.MotorA, -200);
       await travel([x1 + 250, y1], cfg.travelSpeed / 2);
@@ -399,7 +450,11 @@ export class Machine {
       const [x2, y2] = await seek(Role.MotorB, 400);
       const dx = (cfg.homeSpan - (x2 - x1)) / 2;
       const dy = dx / Math.tan((cfg.armAngleDeg * Math.PI) / 180);
-      await travel([x2 + dx + cfg.homeOffset[0], y2 + dy + cfg.homeOffset[1]], cfg.travelSpeed / 2);
+      const ox = dx + cfg.homeOffset[0];
+      const oy = dy + cfg.homeOffset[1];
+      const pull = Math.hypot(ox, oy);
+      const scale = pull > 1 ? (pull - 1) / pull : 0;
+      await travel([x2 + ox * scale, y2 + oy * scale], cfg.travelSpeed / 2);
 
       const [a, b] = kin.toMotors(cfg.homePosition).map(Math.round);
       await this.boards[Role.MotorA]!.command({ type: "setPosition", position: a }, (s) => s.position === a);
@@ -412,52 +467,94 @@ export class Machine {
     }
   }
 
-  private async setPenDuring(down: boolean) {
+  private async movePen(down: boolean) {
     const pen = this.requireBoards()[Role.Pen];
     await pen.command({ type: "setPen", down }, (s) => (s.position !== 0) === down);
     await pen.waitFor((s) => !(s.flags & Flags.PenMoving), 3000, "the pen");
   }
 
-  /** Plan a job without running it, for the time estimate. */
   planJob(strokes: Polyline[]): Trajectory {
     const start = this.snapshot.position ?? this.kinematics.toPaper(this.config.park);
-    const steps = jobSteps(strokes, !!this.snapshot.penDown, this.config, { park: this.kinematics.toPaper(this.config.park) });
+    const steps = jobSteps(strokes, !!this.snapshot.penDown, this.config, this.kinematics.toPaper(this.config.park));
     return plan(steps, start, !!this.snapshot.penDown, this.config.junctionDeviation);
   }
 
   async runJob(strokes: Polyline[]) {
     this.requireIdle();
-    const outside = this.unreachable(strokes.flat());
+    this.clearResume();
+    await this.plotStrokes(strokes, null);
+  }
+
+  resumeMatches(strokes: Polyline[]): boolean {
+    return this.unfinished?.strokes === strokes;
+  }
+
+  async continueJob() {
+    this.requireIdle();
+    const resume = this.unfinished;
+    if (!resume) throw new Error("nothing to continue");
+    const job = this.snapshot.job;
+    const at = resume.point.fromStroke;
+    this.log(at < resume.strokes.length ? `Continuing from stroke ${at + 1} of ${resume.strokes.length}` : "Continuing to the park position");
+    await this.plotStrokes(resume.strokes, resume.point, {
+      timeOffset: job?.elapsed ?? 0,
+      duration: job?.duration || 0,
+      stroke: resume.point.fromStroke,
+    });
+  }
+
+  private async plotStrokes(
+    strokes: Polyline[],
+    resume: ResumePoint | null,
+    progress?: { timeOffset: number; duration: number; stroke: number },
+  ) {
+    const steps = jobSteps(strokes, !!this.snapshot.penDown, this.config, this.kinematics.toPaper(this.config.park), resume);
+    const drawn = steps.flatMap((step) => (step.kind === "path" && step.penDown ? step.points : []));
+    const outside = this.unreachable(drawn);
     if (outside.length) throw new Error(`${outside.length} points are outside the reachable area`);
-    const steps = jobSteps(strokes, !!this.snapshot.penDown, this.config, { park: this.kinematics.toPaper(this.config.park) });
-    this.log(`Plotting ${strokes.length} strokes`);
+    if (!resume) this.log(`Plotting ${strokes.length} strokes`);
     const started = performance.now();
     let result: RunResult;
     try {
-      result = await this.runSteps("job", steps);
+      result = await this.runSteps("job", steps, progress);
     } catch (error) {
+      this.keepResume(strokes);
       this.endJob("failed");
+      await this.liftPenAfterStop();
       throw error;
     }
     if (result.kind === "stopped") {
+      this.keepResume(strokes);
       this.endJob("stopped");
-      this.log("Plot stopped", "warn");
+      this.log("Plot stopped. Continue resumes from here.", "warn");
       await this.liftPenAfterStop();
     } else {
+      this.clearResume();
       this.endJob("done");
       this.log(`Plot finished in ${formatDuration((performance.now() - started) / 1000)}`);
     }
+  }
+
+  private keepResume(strokes: Polyline[]) {
+    const position = this.snapshot.position;
+    const point = position ? resumePoint(strokes, this.snapshot.job?.stroke ?? -1, !!this.snapshot.penDown, position) : null;
+    this.unfinished = point ? { strokes, point } : null;
+    this.update({ canContinue: point !== null });
+  }
+
+  private clearResume() {
+    this.unfinished = null;
+    if (this.snapshot.canContinue) this.update({ canContinue: false });
   }
 
   private endJob(outcome: JobProgress["outcome"]) {
     const job = this.snapshot.job;
     if (!job) return;
     this.update({
-      job: outcome === "done" ? { ...job, outcome, fraction: 1, elapsed: job.duration, stroke: Number.MAX_SAFE_INTEGER } : { ...job, outcome },
+      job: outcome === "done" ? { ...job, outcome, fraction: 1, elapsed: job.duration } : { ...job, outcome },
     });
   }
 
-  /** Halt everything now and lift the pen. */
   async stop() {
     if (this.runner) {
       this.runner.stop();

@@ -1,7 +1,6 @@
 import { distance, dot, Polyline, scale, sub, Vec2 } from "../geometry/vec";
 import type { MachineConfig } from "./config";
 
-/** A pen-up or pen-down polyline the pen follows without stopping, or a pen change. */
 export type Step =
   | { kind: "path"; points: Polyline; penDown: boolean; speed: number; accel: number; stroke: number }
   | { kind: "pen"; down: boolean; dwellMs: number; stroke: number };
@@ -39,11 +38,9 @@ export type Piece = MovePiece | DwellPiece;
 export interface Sample {
   position: Vec2;
   penDown: boolean;
-  /** Index of the stroke being drawn or approached, -1 before the first. */
   stroke: number;
 }
 
-/** Time-parameterised motion with stops at every pen change. Times in seconds. */
 export class Trajectory {
   readonly duration: number;
   private hint = 0;
@@ -87,7 +84,7 @@ function distanceAt(p: MovePiece, t: number): number {
   return Math.min(p.length, p.dAcc + p.dCruise + p.vc * td - 0.5 * p.accel * td * td);
 }
 
-/** Fastest speed through the corner between unit directions `u` and `w` (Grbl's junction deviation). */
+/** Grbl junction deviation: fastest speed through the corner between unit directions `u` and `w`. */
 export function junctionSpeed(u: Vec2, w: Vec2, accel: number, deviation: number, vmax: number): number {
   const cos = -dot(u, w);
   if (cos > 0.999999) return 0;
@@ -96,7 +93,6 @@ export function junctionSpeed(u: Vec2, w: Vec2, accel: number, deviation: number
   return Math.min(vmax, Math.sqrt((accel * deviation * sinHalf) / (1 - sinHalf)));
 }
 
-/** Drop points closer than `epsilon` to the previous one. */
 function dedupe(points: Polyline, epsilon = 1e-6): Polyline {
   const out: Polyline = [];
   for (const p of points) {
@@ -174,14 +170,77 @@ export function plan(steps: Step[], start: Vec2, startPenDown: boolean, deviatio
   return new Trajectory(pieces, start, startPenDown);
 }
 
-export interface JobOptions {
-  /** Return to the park position at the end. */
-  park?: Vec2 | null;
+export interface ResumePoint {
+  /** Stroke index to draw next. Equal to `strokes.length` when only parking remains. */
+  fromStroke: number;
+  /** The unfinished stroke, starting at the stop. Absent means draw that stroke from its start. */
+  cut: Polyline | null;
 }
 
-/** Turn strokes (paper coordinates) into planner steps: travel, pen down, draw, pen up. */
-export function jobSteps(strokes: Polyline[], penIsDown: boolean, config: MachineConfig, options: JobOptions = {}): Step[] {
+/** Where a plot can carry on. `fromStroke` past the end means it had already finished. */
+export function resumePoint(strokes: Polyline[], stroke: number, penDown: boolean, position: Vec2): ResumePoint | null {
+  if (strokes.length === 0) return null;
+  if (stroke >= strokes.length) return { fromStroke: strokes.length, cut: null };
+  if (stroke < 0) return { fromStroke: 0, cut: null };
+  const line = strokes[stroke];
+  if (!penDown) {
+    const end = line[line.length - 1];
+    if (end && distance(position, end) <= 1) return stroke + 1 >= strokes.length ? null : { fromStroke: stroke + 1, cut: null };
+    return { fromStroke: stroke, cut: null };
+  }
+  const cut = cutPolyline(line, position);
+  if (!cut) return { fromStroke: stroke, cut: null };
+  if (cut.length < 2) return stroke + 1 >= strokes.length ? null : { fromStroke: stroke + 1, cut: null };
+  return { fromStroke: stroke, cut };
+}
+
+function cutPolyline(line: Polyline, position: Vec2): Polyline | null {
+  // Prefer the latest segment the pen is still on, so a crossing does not jump backwards.
+  // If the stop left the carriage off the line, use the nearest point on this stroke.
+  let nearest = -1;
+  let nearestDist = Infinity;
+  let nearestPoint = position;
+  let onLine = -1;
+  let onLinePoint = position;
+  for (let i = 0; i < line.length - 1; i++) {
+    const proj = projectSegment(line[i], line[i + 1], position);
+    const dist = distance(proj.point, position);
+    if (dist < nearestDist) {
+      nearestDist = dist;
+      nearest = i;
+      nearestPoint = proj.point;
+    }
+    if (dist <= 1.5) {
+      onLine = i;
+      onLinePoint = proj.point;
+    }
+  }
+  const seg = onLine >= 0 ? onLine : nearest;
+  const point = onLine >= 0 ? onLinePoint : nearestPoint;
+  if (seg < 0) return null;
+  const rest: Polyline = [];
+  for (const p of [point, ...line.slice(seg + 1)]) {
+    if (rest.length === 0 || distance(rest[rest.length - 1], p) > 0.05) rest.push(p);
+  }
+  return rest;
+}
+
+function projectSegment(a: Vec2, b: Vec2, p: Vec2): { point: Vec2 } {
+  const ab = sub(b, a);
+  const len2 = dot(ab, ab);
+  const t = len2 < 1e-12 ? 0 : Math.max(0, Math.min(1, dot(sub(p, a), ab) / len2));
+  return { point: [a[0] + ab[0] * t, a[1] + ab[1] * t] };
+}
+
+export function jobSteps(
+  strokes: Polyline[],
+  penIsDown: boolean,
+  config: MachineConfig,
+  park?: Vec2 | null,
+  resume?: ResumePoint | null,
+): Step[] {
   const steps: Step[] = [];
+  const from = resume?.fromStroke ?? 0;
   const travel = (points: Polyline, stroke: number): Step => ({
     kind: "path",
     points,
@@ -191,13 +250,14 @@ export function jobSteps(strokes: Polyline[], penIsDown: boolean, config: Machin
     stroke,
   });
   if (penIsDown) steps.push({ kind: "pen", down: false, dwellMs: config.penUpMs, stroke: -1 });
-  strokes.forEach((stroke, index) => {
-    if (stroke.length === 0) return;
+  for (let index = from; index < strokes.length; index++) {
+    const stroke = index === from && resume?.cut ? resume.cut : strokes[index];
+    if (stroke.length === 0) continue;
     steps.push(travel([stroke[0]], index));
     steps.push({ kind: "pen", down: true, dwellMs: config.penDownMs, stroke: index });
     steps.push({ kind: "path", points: stroke, penDown: true, speed: config.drawSpeed, accel: config.drawAccel, stroke: index });
     steps.push({ kind: "pen", down: false, dwellMs: config.penUpMs, stroke: index });
-  });
-  if (options.park) steps.push(travel([options.park], strokes.length));
+  }
+  if (park) steps.push(travel([park], strokes.length));
   return steps;
 }

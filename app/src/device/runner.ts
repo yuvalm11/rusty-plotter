@@ -1,14 +1,12 @@
 import { SampleStream, StreamSample } from "../motion/stream";
-import { BoardState, Fault, FAULT_TEXT, MAX_SAMPLES_PER_MESSAGE, Nack, Role, ROLE_NAMES, Status } from "../protocol/messages";
+import { BoardState, Fault, FAULT_TEXT, MAX_SAMPLES_PER_MESSAGE, Nack, Role, ROLE_NAMES } from "../protocol/messages";
 import type { Board } from "./board";
 
-/** Samples sent before playback starts. */
-const PRELOAD = 300;
-/** Keep this many samples (ms) queued ahead of playback. */
-const LEAD = 400;
-/** Frames between asking for the current frame and the agreed start frame. */
+// The board holds 1024 samples. Stay near that, so a stall on the way from
+// the browser (a network hop, then USB) does not empty the buffer.
+const PRELOAD = 800;
+const LEAD = 900;
 const START_DELAY_FRAMES = 120;
-/** A board that has not reported for this long is treated as gone. */
 const SILENCE_MS = 600;
 
 export type Boards = Record<Role, Board>;
@@ -26,11 +24,7 @@ interface Mark {
   stroke: number;
 }
 
-/**
- * Streams a trajectory to the three boards so they play it in lockstep:
- * preload, agree on a future USB frame to start on, then keep each board's
- * buffer topped up from its status reports until the stream is finished.
- */
+/** Preload, start all three boards on one future USB frame, then keep their buffers topped up. */
 export class StreamRunner {
   private sent = 0;
   private finishSent = false;
@@ -50,7 +44,6 @@ export class StreamRunner {
     return [Role.MotorA, Role.MotorB, Role.Pen].map((role) => [role, this.boards[role]]);
   }
 
-  /** Index of the sample being played on the slowest board. */
   get played(): number {
     // Halting resets the board cursors, so never move backwards.
     const slowest = Math.min(...this.all.map(([, board]) => board.status?.cursor ?? 0));
@@ -58,7 +51,6 @@ export class StreamRunner {
     return this.maxPlayed;
   }
 
-  /** Trajectory time and stroke at the sample currently being played. */
   playhead(): { time: number; stroke: number } {
     const played = this.played;
     let lo = 0;
@@ -145,11 +137,24 @@ export class StreamRunner {
     }
   }
 
-  /** Generate and send samples until `target` have been sent or the stream ends. */
+  /** Samples we may still send without overflowing a board. Status lags the bytes in flight. */
+  private space(): number {
+    let space = Infinity;
+    for (const [, board] of this.all) {
+      const status = board.status;
+      if (!status) return 0;
+      space = Math.min(space, status.free - (this.sent - status.received));
+    }
+    return Math.max(0, space);
+  }
+
   private async fill(target: number) {
     while (this.sent < target && !this.stream.done) {
+      const room = this.space();
+      if (room < 1) return;
       const chunk: StreamSample[] = [];
-      while (chunk.length < MAX_SAMPLES_PER_MESSAGE && this.sent + chunk.length < target) {
+      const limit = Math.min(MAX_SAMPLES_PER_MESSAGE, room);
+      while (chunk.length < limit && this.sent + chunk.length < target) {
         const sample = this.stream.next();
         if (!sample) break;
         chunk.push(sample);
@@ -190,8 +195,4 @@ export class StreamRunner {
 
 export function describeFault(role: Role, fault: Fault): string {
   return `${ROLE_NAMES[role]}: ${FAULT_TEXT[fault] || `fault ${fault}`}`;
-}
-
-export function isBusy(status: Status | null): boolean {
-  return status?.state === BoardState.Armed || status?.state === BoardState.Running;
 }

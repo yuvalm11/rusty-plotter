@@ -1,15 +1,7 @@
 #![no_std]
 
-//! Hardware-independent motion logic shared by the plotter firmware.
-//!
-//! Positions are absolute phase counts. One motor revolution is
-//! [`COUNTS_PER_REV`] counts, and the electrical cycle the coils repeat on
-//! is [`ELECTRICAL_PERIOD`] counts. The duty table and the direction rules
-//! match the existing `stepper_point` driver.
-//!
-//! - [`FrameClock`] turns the 11-bit USB frame number into a shared timebase.
-//! - [`Channel`] plays a stream of one-sample-per-frame positions.
-//! - [`Pen`] drives the continuous-rotation pen servo.
+//! Shared by the firmware. Positions are phase counts. The sine table and
+//! coil directions match the old `stepper_point` driver.
 
 mod lut {
     include!(concat!(env!("OUT_DIR"), "/sine_lut.rs"));
@@ -20,52 +12,38 @@ pub use lut::SINE_LUT;
 /// Phase counts in one mechanical revolution: 50 electrical cycles × 2048.
 pub const COUNTS_PER_REV: i32 = 102_400;
 
-/// Counts in one electrical cycle. Coil outputs repeat every cycle.
 pub const ELECTRICAL_PERIOD: i32 = 2_048;
 
-/// Samples in the half-wave PWM table.
 pub const LUT_LEN: usize = 1024;
 
-/// PWM compare period. A duty of this value is full on.
+/// Compare value for full on. Duties are `(table * amplitude) >> 10`.
 pub const PWM_PERIOD: u16 = 2048;
 
-/// Full coil current. Duties are `(table * amplitude) >> 10`.
 pub const AMPLITUDE_MAX: u16 = 1024;
 
-/// Direction of one H-bridge coil.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CoilDirection {
-    /// First input high, second input low.
     Up,
-    /// First input low, second input high.
     Down,
-    /// Both inputs low.
     Off,
 }
 
-/// PWM level and direction for one coil.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CoilDrive {
     pub duty: u16,
     pub direction: CoilDirection,
 }
 
-/// Both coils of the stepper at one phase and current.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PhaseOutput {
     pub a: CoilDrive,
     pub b: CoilDrive,
 }
 
-/// Electrical angle in `0..ELECTRICAL_PERIOD` for an absolute phase count.
 pub fn electrical_angle(counts: i32) -> u16 {
     counts.rem_euclid(ELECTRICAL_PERIOD) as u16
 }
 
-/// Coil duties and directions for `counts` at `amplitude` in `0..=1024`.
-///
-/// Amplitude above [`AMPLITUDE_MAX`] is clamped. Zero amplitude forces both
-/// duties to zero and still reports the directions for that angle.
 pub fn phase_output(counts: i32, amplitude: u16) -> PhaseOutput {
     let amplitude = amplitude.min(AMPLITUDE_MAX);
     let angle = electrical_angle(counts);

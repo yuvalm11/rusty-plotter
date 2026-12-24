@@ -1,10 +1,7 @@
 #![cfg_attr(not(test), no_std)]
 
-//! Wire protocol between the plotter app and its boards.
-//!
-//! Every message is one frame (see [`framing`]) whose payload starts with a
-//! one-byte message id followed by little-endian fields. `docs/protocol.md`
-//! describes the same format for the app side.
+//! Wire format. One byte id, then little-endian fields, inside a COBS frame.
+//! `docs/protocol.md` is the description.
 
 pub mod framing;
 
@@ -12,13 +9,10 @@ pub use framing::{crc16, encode_frame, max_frame_len, FrameError, FrameReader};
 
 pub const PROTOCOL_VERSION: u8 = 1;
 
-/// Largest number of samples in one [`Command::Samples`] message.
 pub const MAX_SAMPLES_PER_MESSAGE: usize = 64;
 
-/// Largest payload of any message.
 pub const MAX_PAYLOAD: usize = 6 + 4 * MAX_SAMPLES_PER_MESSAGE;
 
-/// Which part of the machine a board drives. Fixed at build time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub enum Role {
@@ -69,41 +63,26 @@ mod id {
 pub enum DecodeError {
     Empty,
     UnknownMessage(u8),
-    /// The payload length does not match the message.
     BadLength(u8),
 }
 
-/// Messages from the app to a board.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Command<'a> {
-    /// Ask for [`Report::Info`].
     Hello,
-    /// Ask for an immediate [`Report::Status`].
     GetStatus,
-    /// Positions for consecutive frames, starting at stream index `first`.
     Samples { first: u32, data: Samples<'a> },
-    /// Start playing the buffered stream when the host frame number equals
-    /// `frame` (11 bits).
     Start { frame: u16 },
-    /// No more samples follow in this stream.
     Finish,
-    /// Stop now, hold position, drop the stream, clear faults.
     Halt,
-    /// Redefine the current position without moving.
     SetPosition { position: i32 },
-    /// Coil current, 0 (motor off) to 1024 (full scale).
+    /// 0 is coils off, 1024 is full scale.
     SetCurrent { amplitude: u16 },
-    /// Fault with [`motion_fault::LIMIT`] when the limit switch trips during
-    /// playback.
     SetLimitHalt { enabled: bool },
-    /// Move the pen right away. Only while no stream is playing.
     SetPen { down: bool },
     PenConfig(PenTiming),
-    /// Reboot into the RP2040 USB bootloader for flashing.
     Bootloader,
 }
 
-/// Servo pulse widths and timings, mirrored by `motion_core::PenConfig`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PenTiming {
     pub stop_us: u16,
@@ -113,7 +92,6 @@ pub struct PenTiming {
     pub raise_timeout_ms: u16,
 }
 
-/// Little-endian `i32` samples borrowed from a payload.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Samples<'a>(&'a [u8]);
 
@@ -130,7 +108,6 @@ impl<'a> Samples<'a> {
         self.0.as_chunks::<4>().0.iter().map(|c| i32::from_le_bytes(*c))
     }
 
-    /// Copy into `out`, returning the filled prefix.
     pub fn copy_to<'b>(&self, out: &'b mut [i32; MAX_SAMPLES_PER_MESSAGE]) -> &'b [i32] {
         let mut n = 0;
         for (slot, value) in out.iter_mut().zip(self.iter()) {
@@ -139,9 +116,12 @@ impl<'a> Samples<'a> {
         }
         &out[..n]
     }
+
+    pub fn from_bytes(bytes: &'a [u8]) -> Self {
+        Samples(&bytes[..bytes.len() / 4 * 4])
+    }
 }
 
-/// Machine state codes used in [`Status::state`].
 pub mod state {
     pub const IDLE: u8 = 0;
     pub const ARMED: u8 = 1;
@@ -149,7 +129,7 @@ pub mod state {
     pub const FAULTED: u8 = 3;
 }
 
-/// Fault codes used in [`Status::fault`]; mirrors `motion_core::Fault`.
+/// Same numbers as `motion_core::Fault`.
 pub mod motion_fault {
     pub const NONE: u8 = 0;
     pub const UNDERRUN: u8 = 1;
@@ -161,18 +141,13 @@ pub mod motion_fault {
     pub const PEN_TIMEOUT: u8 = 7;
 }
 
-/// Bits of [`Status::flags`].
 pub mod flags {
-    /// Limit switch (motor boards) or pen-up switch (pen board) is active.
     pub const SWITCH: u8 = 1 << 0;
     pub const LIMIT_HALT: u8 = 1 << 1;
-    /// The pen servo is moving.
     pub const PEN_MOVING: u8 = 1 << 2;
-    /// Coils are energised.
     pub const ENABLED: u8 = 1 << 3;
 }
 
-/// Reasons in [`Report::Nack`].
 pub mod nack {
     pub const BUSY: u8 = 1;
     pub const MALFORMED: u8 = 2;
@@ -185,20 +160,14 @@ pub mod nack {
 pub struct Status {
     pub state: u8,
     pub fault: u8,
-    /// Host frame number (11 bits) when the status was taken.
     pub frame: u16,
-    /// Stream index being played.
     pub cursor: u32,
-    /// Next stream index the board expects.
     pub received: u32,
-    /// Motor position in phase counts, or 0/1 for the pen.
     pub position: i32,
-    /// Samples that still fit in the buffer.
     pub free: u16,
     pub flags: u8,
 }
 
-/// Messages from a board to the app.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Report {
     Info {
@@ -208,7 +177,6 @@ pub enum Report {
         capacity: u16,
     },
     Status(Status),
-    /// A command was rejected.
     Nack { command: u8, reason: u8 },
 }
 
@@ -340,7 +308,6 @@ impl<'a> Command<'a> {
         })
     }
 
-    /// Message id, for [`Report::Nack`].
     pub fn id(&self) -> u8 {
         match self {
             Command::Hello => id::HELLO,
@@ -358,7 +325,6 @@ impl<'a> Command<'a> {
         }
     }
 
-    /// Encode into `out` (at least [`MAX_PAYLOAD`] bytes). Returns the length.
     pub fn encode(&self, out: &mut [u8]) -> usize {
         let mut w = Writer::new(out);
         w.u8(self.id());
@@ -395,13 +361,6 @@ impl<'a> Command<'a> {
             | Command::Bootloader => {}
         }
         w.len
-    }
-}
-
-impl<'a> Samples<'a> {
-    /// Wrap raw little-endian sample bytes (length must be a multiple of 4).
-    pub fn from_bytes(bytes: &'a [u8]) -> Self {
-        Samples(&bytes[..bytes.len() / 4 * 4])
     }
 }
 
@@ -442,7 +401,6 @@ impl Report {
         })
     }
 
-    /// Encode into `out` (at least 32 bytes). Returns the length.
     pub fn encode(&self, out: &mut [u8]) -> usize {
         let mut w = Writer::new(out);
         match *self {

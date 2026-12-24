@@ -1,6 +1,5 @@
 import { distance, distanceToSegment, Polyline, polylineLength, Vec2 } from "./vec";
 
-/** Ramer-Douglas-Peucker: drop points that deviate less than `tolerance` from the simplified line. */
 export function simplify(points: Polyline, tolerance: number): Polyline {
   if (points.length < 3) return points;
   const keep = new Uint8Array(points.length);
@@ -26,9 +25,7 @@ export function simplify(points: Polyline, tolerance: number): Polyline {
 }
 
 export interface CleanupOptions {
-  /** Maximum deviation introduced by simplification, mm. */
   tolerance: number;
-  /** Strokes shorter than this are dropped, mm. */
   minLength: number;
 }
 
@@ -40,7 +37,6 @@ export function cleanup(paths: Polyline[], options: CleanupOptions): Polyline[] 
 
 const isClosed = (path: Polyline) => path.length > 3 && distance(path[0], path[path.length - 1]) < 1e-6;
 
-/** Start a closed loop at vertex `i` (the loop stays closed). */
 function rotateLoop(path: Polyline, i: number): Polyline {
   if (i === 0) return path;
   const open = path.slice(0, -1);
@@ -49,15 +45,10 @@ function rotateLoop(path: Polyline, i: number): Polyline {
   return rotated;
 }
 
-/**
- * Greedy nearest-neighbour ordering to cut pen-up travel. Paths may be
- * reversed, and closed loops may start at whichever vertex is nearest.
- * A uniform grid over all candidate points keeps this fast for large drawings.
- */
+/** Nearest stroke, reversed or rotated so it starts near the pen. The grid skips far buckets. */
 export function order(paths: Polyline[], start: Vec2): Polyline[] {
   const n = paths.length;
   if (n === 0) return [];
-  // Candidate entry points: [path, vertex].
   const entries: [number, number][] = [];
   paths.forEach((path, p) => {
     if (isClosed(path)) path.slice(0, -1).forEach((_, v) => entries.push([p, v]));
@@ -127,7 +118,6 @@ export function order(paths: Polyline[], start: Vec2): Polyline[] {
   return out;
 }
 
-/** Join consecutive paths whose gap is below `gap` so the pen stays down. */
 export function merge(paths: Polyline[], gap: number): Polyline[] {
   const out: Polyline[] = [];
   for (const path of paths) {

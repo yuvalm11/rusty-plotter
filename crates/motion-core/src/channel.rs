@@ -1,37 +1,23 @@
-//! Frame-locked playback of a host-planned sample stream.
-//!
-//! The host plans the whole trajectory and sends one sample per USB frame
-//! (1 kHz). Sample `k` is the position at the start of frame `start + k`; the
-//! tick interrupt interpolates linearly to sample `k + 1` within the frame.
-//! Every board that is started on the same frame therefore follows the same
-//! timeline without any clock exchange.
+//! One sample per USB frame. Sample `k` is the position at the start of frame
+//! `start + k`; [`Channel::tick`] interpolates toward sample `k + 1`. A fault
+//! holds the current position until [`Channel::halt`].
 
-/// Why a channel stopped. A faulted channel holds its position until halted.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub enum Fault {
-    /// Playback reached a sample the host had not sent yet.
     Underrun = 1,
-    /// Samples arrived with an index other than the next expected one.
     OutOfOrder = 2,
-    /// More samples were sent than fit in the buffer.
     Overflow = 3,
-    /// Two consecutive samples (or the first sample and the current
-    /// position) are further apart than the allowed step.
+    /// Consecutive samples differ by more than `max_step`.
     Jump = 4,
-    /// The requested start frame had already passed.
     LateStart = 5,
-    /// The limit switch tripped while halt-on-limit was armed.
     Limit = 6,
-    /// The pen did not reach its up switch in time.
     PenTimeout = 7,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum State {
-    /// Holding position; may be buffering samples for the next stream.
     Idle,
-    /// Waiting for the start frame.
     Armed,
     Running,
     Faulted(Fault),
@@ -55,15 +41,12 @@ impl State {
     }
 }
 
-/// Command rejected because the channel is in the wrong state.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Busy;
 
 pub struct Channel<const N: usize> {
     buf: [i32; N],
-    /// Index of the next sample the host should send.
     received: u32,
-    /// Index of the sample currently being played.
     cursor: u32,
     finished: bool,
     start: u32,
@@ -73,8 +56,6 @@ pub struct Channel<const N: usize> {
 }
 
 impl<const N: usize> Channel<N> {
-    /// `max_step` bounds the change between consecutive samples; anything
-    /// larger is treated as corrupt data rather than a real move.
     pub const fn new(max_step: u32) -> Self {
         Self {
             buf: [0; N],
@@ -96,23 +77,19 @@ impl<const N: usize> Channel<N> {
         self.position
     }
 
-    /// Index of the next sample the host should send.
     pub fn received(&self) -> u32 {
         self.received
     }
 
-    /// Index of the sample being played (or the stream length once done).
     pub fn cursor(&self) -> u32 {
         self.cursor
     }
 
-    /// Samples that can still be pushed without overflowing.
     pub fn free(&self) -> u32 {
         N as u32 - (self.received - self.cursor)
     }
 
-    /// Redefine the current position without moving. Only while idle with
-    /// nothing buffered for the next stream.
+    /// Only while idle, with nothing buffered.
     pub fn set_position(&mut self, position: i32) -> Result<(), Busy> {
         if self.state != State::Idle || self.cursor != self.received {
             return Err(Busy);
@@ -121,8 +98,7 @@ impl<const N: usize> Channel<N> {
         Ok(())
     }
 
-    /// Append samples. `first` must be the index of the first sample; a new
-    /// stream starts at index 0 while idle.
+    /// `first` must equal `received`. Index 0 while idle starts a new stream.
     pub fn push(&mut self, first: u32, samples: &[i32]) -> Result<(), Fault> {
         match self.state {
             State::Faulted(fault) => return Err(fault),
@@ -155,7 +131,6 @@ impl<const N: usize> Channel<N> {
         Ok(())
     }
 
-    /// Begin playback at extended frame `start_frame`.
     pub fn start(&mut self, start_frame: u32) -> Result<(), Busy> {
         if self.state != State::Idle || self.received == 0 {
             return Err(Busy);
@@ -166,13 +141,10 @@ impl<const N: usize> Channel<N> {
         Ok(())
     }
 
-    /// No more samples follow; finish cleanly at the last one.
     pub fn finish(&mut self) {
         self.finished = true;
     }
 
-    /// Stop immediately, hold the current position, drop buffered samples,
-    /// and clear any fault.
     pub fn halt(&mut self) {
         self.state = State::Idle;
         self.received = 0;
@@ -180,14 +152,12 @@ impl<const N: usize> Channel<N> {
         self.finished = false;
     }
 
-    /// Stop and hold the current position until halted.
     pub fn fault(&mut self, fault: Fault) -> Fault {
         self.state = State::Faulted(fault);
         fault
     }
 
-    /// Advance to `frame` (extended) and `fraction` (0..=65535) through it.
-    /// Returns the position to output.
+    /// `fraction` is 0..=65535 through the frame between sample k and k+1.
     pub fn tick(&mut self, frame: u32, fraction: u16) -> i32 {
         if self.state == State::Armed {
             if (frame.wrapping_sub(self.start) as i32) < 0 {

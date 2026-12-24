@@ -1,4 +1,3 @@
-/** A byte pipe to one board. */
 export interface Transport {
   readonly label: string;
   send(data: Uint8Array): Promise<void>;

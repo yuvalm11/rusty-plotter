@@ -1,27 +1,19 @@
-//! Pen lift driven by a continuous-rotation servo.
-//!
-//! Lowering runs the servo for a fixed time and lets the pen fall onto the
-//! paper. Raising runs the servo the other way until the up switch closes.
-//! Both match the behaviour of the original `servo-patch` firmware.
+//! Continuous-rotation servo. Lowering runs for a fixed time; raising runs
+//! until the up switch closes. Matches the old `servo-patch` firmware.
 
 use crate::Fault;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PenConfig {
-    /// Pulse width that stops the servo.
     pub stop_us: u16,
-    /// Pulse width while raising (`Servo.write(80)` on the old firmware).
     pub raise_us: u16,
-    /// Pulse width while lowering (`Servo.write(95)` on the old firmware).
     pub lower_us: u16,
-    /// How long to run the servo when lowering.
     pub lower_ms: u16,
-    /// Give up raising after this long without reaching the up switch.
     pub raise_timeout_ms: u16,
 }
 
 impl PenConfig {
-    /// Arduino `Servo` maps 0..180 degrees onto 544..2400 us.
+    /// Arduino `Servo` maps 0..180° to 544..2400 µs. Old firmware used 90, 80 and 95.
     pub const DEFAULT: Self = Self {
         stop_us: 1472,
         raise_us: 1368,
@@ -51,7 +43,7 @@ pub struct Pen {
 }
 
 impl Pen {
-    /// Starts by raising the pen so the machine always begins pen-up.
+    /// Starts by raising, so the machine begins pen-up.
     pub fn new(config: PenConfig, now_ms: u32) -> Self {
         Self {
             config,
@@ -72,7 +64,6 @@ impl Pen {
         self.motion != Motion::Stopped
     }
 
-    /// Request pen down (`true`) or up. Repeating the current request is a no-op.
     pub fn set(&mut self, down: bool, now_ms: u32) {
         if down == self.down {
             return;
@@ -85,8 +76,7 @@ impl Pen {
         };
     }
 
-    /// Servo pulse width for this instant. `up_switch` is true while the pen
-    /// is fully raised.
+    /// Pulse width in microseconds. `up_switch` is true while the pen is fully up.
     pub fn update(&mut self, now_ms: u32, up_switch: bool) -> Result<u16, Fault> {
         match self.motion {
             Motion::Stopped => Ok(self.config.stop_us),

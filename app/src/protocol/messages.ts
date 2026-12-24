@@ -35,7 +35,7 @@ export enum Fault {
 
 export const FAULT_TEXT: Record<Fault, string> = {
   [Fault.None]: "",
-  [Fault.Underrun]: "ran out of samples (USB too slow?)",
+  [Fault.Underrun]: "ran out of samples before more arrived",
   [Fault.OutOfOrder]: "samples arrived out of order",
   [Fault.Overflow]: "sample buffer overflow",
   [Fault.Jump]: "position jump rejected",
@@ -84,13 +84,9 @@ export type Command =
 export interface Status {
   state: BoardState;
   fault: Fault;
-  /** Host USB frame number (11 bits) when the status was taken. */
   frame: number;
-  /** Stream index being played. */
   cursor: number;
-  /** Next stream index the board expects. */
   received: number;
-  /** Phase counts for motors, 0/1 for the pen. */
   position: number;
   free: number;
   flags: number;
@@ -194,7 +190,6 @@ export function decodeReport(payload: Uint8Array): Report | null {
   }
 }
 
-/** Only used by tests and the simulator, which play the board side. */
 export function encodeReport(report: Report): Uint8Array {
   switch (report.type) {
     case "info": {
@@ -220,7 +215,6 @@ export function encodeReport(report: Report): Uint8Array {
   }
 }
 
-/** Only used by the simulator. */
 export function decodeCommand(payload: Uint8Array): Command | null {
   const view = new DataView(payload.buffer, payload.byteOffset, payload.byteLength);
   switch (payload[0]) {

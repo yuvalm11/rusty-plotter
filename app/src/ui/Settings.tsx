@@ -54,7 +54,6 @@ interface Props {
   config: MachineConfig;
   onSave: (c: MachineConfig) => void;
   onClose: () => void;
-  /** Reboot the connected boards into the USB bootloader, if possible now. */
   onFlash?: () => void;
 }
 

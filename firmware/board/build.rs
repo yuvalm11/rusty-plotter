@@ -1,4 +1,4 @@
-//! Puts `memory.x` on the linker search path for every firmware binary.
+//! Puts `memory.x` on the linker search path.
 
 use std::env;
 use std::fs;

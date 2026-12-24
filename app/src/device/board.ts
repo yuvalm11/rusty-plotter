@@ -1,15 +1,13 @@
 import { encodeFrame, FrameReader } from "../protocol/framing";
-import { Command, decodeReport, encodeCommand, Nack, Report, Role, Status } from "../protocol/messages";
+import { Command, decodeReport, encodeCommand, Nack, Report, Status } from "../protocol/messages";
 import type { Transport } from "./transport";
 
 type Info = Extract<Report, { type: "info" }>;
 type NackReport = Extract<Report, { type: "nack" }>;
 
-/** One connected board: sends commands, tracks its latest status. */
 export class Board {
   info: Info | null = null;
   status: Status | null = null;
-  /** `performance.now()` when the last status arrived. */
   statusAt = 0;
   private reader = new FrameReader();
   private statusListeners = new Set<(status: Status) => void>();
@@ -23,10 +21,6 @@ export class Board {
         if (report) this.handle(report);
       }
     };
-  }
-
-  get role(): Role | null {
-    return this.info?.role ?? null;
   }
 
   private handle(report: Report) {
@@ -63,12 +57,19 @@ export class Board {
   }
 
   async hello(timeoutMs = 1500): Promise<Info> {
-    const info = new Promise<Info>((resolve) => this.infoWaiters.push(resolve));
-    await this.send({ type: "hello" });
-    return withTimeout(info, timeoutMs, "board did not answer");
+    let last = new Error("board did not answer");
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const info = new Promise<Info>((resolve) => this.infoWaiters.push(resolve));
+      await this.send({ type: "hello" });
+      try {
+        return await withTimeout(info, timeoutMs, "board did not answer");
+      } catch (error) {
+        last = error instanceof Error ? error : last;
+      }
+    }
+    throw last;
   }
 
-  /** Wait for a status that satisfies `predicate` (the current one counts). */
   waitFor(predicate: (status: Status) => boolean, timeoutMs: number, what = "board state"): Promise<Status> {
     if (this.status && predicate(this.status)) return Promise.resolve(this.status);
     let stop = () => {};
@@ -80,11 +81,7 @@ export class Board {
     return withTimeout(found, timeoutMs, `timed out waiting for ${what}`).finally(stop);
   }
 
-  /**
-   * Send a command and wait for a status that reflects it. Periodic status
-   * reports can overtake the reply, so pass `applied` when the caller needs
-   * to see the command's effect.
-   */
+  /** Status reports are unsolicited, so `applied` says which one shows this command. */
   async command(command: Command, applied: (status: Status) => boolean = () => true, timeoutMs = 500): Promise<Status> {
     let stopStatus = () => {};
     let stopNack = () => {};

@@ -1,5 +1,4 @@
-//! USB CDC-ACM link to the app: framed commands in, replies and a periodic
-//! status report out.
+//! USB serial: framed commands in, replies and a status every 20 ms out.
 
 use embassy_futures::join::join;
 use embassy_futures::select::{select, Either};
@@ -25,15 +24,11 @@ const PACKET: u16 = 64;
 const STATUS_PERIOD: Duration = Duration::from_millis(20);
 const REPORT_MAX: usize = 32;
 
-/// Board-specific behaviour behind the link.
 pub trait Handler {
-    /// Apply a command. Returns a reply to send, if any.
     fn command(&self, command: Command<'_>) -> Option<Report>;
-    /// Current status, sent every 20 ms and on request.
     fn status(&self) -> Status;
 }
 
-/// Run the USB device and serve the app forever.
 pub async fn serve(usb: Peri<'static, USB>, role: Role, handler: &impl Handler) -> ! {
     let mut config = Config::new(crate::USB_VID, crate::USB_PID);
     config.manufacturer = Some("rusty-plotter");

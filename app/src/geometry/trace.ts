@@ -4,16 +4,12 @@ import { polylineLength, Polyline, Vec2 } from "./vec";
 export interface Raster {
   width: number;
   height: number;
-  /** RGBA, as in ImageData. */
   data: Uint8ClampedArray;
 }
 
 export interface TraceOptions {
-  /** Pixels darker than this (0-255) are ink. */
   threshold: number;
-  /** Drop outlines shorter than this many pixels. */
   minLength: number;
-  /** Simplification tolerance in pixels. */
   tolerance: number;
 }
 
@@ -26,13 +22,9 @@ const CASES: number[][] = [
   [2, 3], [2, 0], [0, 1, 2, 3], [2, 1], [1, 3], [1, 0], [0, 3], [],
 ];
 
-/**
- * Outline the dark regions of an image, like the original OpenCV
- * `findContours` step. Returns closed polylines in pixel coordinates (y down).
- */
+/** Closed outlines of the dark pixels, in pixel coordinates (y down). */
 export function trace(raster: Raster, options: TraceOptions = DEFAULT_TRACE): Polyline[] {
-  // Pad by one light pixel so every outline closes.
-  const w = raster.width + 2;
+  const w = raster.width + 2; // one light pixel around the image, so every outline closes
   const h = raster.height + 2;
   const ink = new Uint8Array(w * h);
   for (let y = 0; y < raster.height; y++) {

@@ -1,7 +1,6 @@
 #![no_std]
 
-//! One carriage motor: plays the host's sample stream on a two-coil stepper
-//! through two A4950 H-bridges (Jake Read's dual H-bridge board, XIAO RP2040).
+//! One carriage motor: A4950 dual H-bridge on a XIAO RP2040.
 
 use core::cell::RefCell;
 
@@ -11,11 +10,9 @@ use embassy_futures::join::join;
 use embassy_rp::gpio::{Input, Level, Output, Pull};
 use embassy_rp::pwm::{self, Pwm, SetDutyCycle};
 use embassy_rp::{interrupt, Peripherals};
-use embassy_time::Timer;
 use motion_core::{phase_output, Channel, CoilDirection, Fault, FrameClock, State, AMPLITUDE_MAX, PWM_PERIOD};
 use protocol::{flags, nack, Command, Report, Role, Status, MAX_SAMPLES_PER_MESSAGE, PROTOCOL_VERSION};
 
-/// One second of samples at 1 kHz.
 const BUFFER: usize = 1024;
 
 /// Largest believable change between consecutive samples: 4096 counts per
@@ -212,7 +209,6 @@ pub async fn run(p: Peripherals, role: Role) -> ! {
         vref: Pwm::new_output_b(p.PWM_SLICE6, p.PIN_29, vref_config()), // D3
     };
     let limit = Input::new(p.PIN_26, Pull::Up); // D0
-    let mut led = Output::new(p.PIN_16, Level::High); // green, active low
 
     critical_section::with(|cs| {
         STEPPER.borrow_ref_mut(cs).replace(Stepper {
@@ -227,20 +223,14 @@ pub async fn run(p: Peripherals, role: Role) -> ! {
     });
     tick::start(TICK_US);
 
-    let heartbeat = async {
-        loop {
-            let state = critical_section::with(|cs| {
-                STEPPER.borrow_ref(cs).as_ref().map(|s| s.channel.state())
-            });
-            led.toggle();
-            Timer::after_millis(match state {
-                Some(State::Running) => 50,
-                Some(State::Faulted(_)) => 1000,
-                _ => 250,
-            })
-            .await;
+    let heartbeat = board::pixel::blink(p.PIO0, p.DMA_CH0, p.PIN_12, p.PIN_11, || {
+        let state = critical_section::with(|cs| STEPPER.borrow_ref(cs).as_ref().map(|s| s.channel.state()));
+        match state {
+            Some(State::Running) => 50,
+            Some(State::Faulted(_)) => 1000,
+            _ => 250,
         }
-    };
+    });
     join(board::serve(p.USB, role, &Link(role)), heartbeat).await;
     unreachable!()
 }

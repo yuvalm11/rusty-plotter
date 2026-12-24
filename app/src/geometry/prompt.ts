@@ -1,4 +1,3 @@
-/** Wording from the original prompter-plotter, tuned for single-colour line drawings. */
 export function drawingPrompt(subject: string): string {
   return (
     `A cartoon of a ${subject}. Make it a line drawing. Keep it very simple. ` +
@@ -6,7 +5,6 @@ export function drawingPrompt(subject: string): string {
   );
 }
 
-/** Generate an image with the OpenAI Images API, straight from the browser. */
 export async function generateImage(subject: string, apiKey: string, model: string): Promise<Blob> {
   const response = await fetch("https://api.openai.com/v1/images/generations", {
     method: "POST",

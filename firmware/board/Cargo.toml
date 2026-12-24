@@ -14,3 +14,4 @@ embassy-futures.workspace = true
 cortex-m.workspace = true
 cortex-m-rt.workspace = true
 critical-section.workspace = true
+smart-leds = "0.4"

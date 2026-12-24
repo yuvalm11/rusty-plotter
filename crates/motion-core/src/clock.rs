@@ -1,16 +1,9 @@
-//! Shared timebase from USB start-of-frame packets.
-//!
-//! The host sends a start-of-frame packet with an 11-bit frame number to every
-//! full-speed device once per millisecond, so every board on the bus sees the
-//! same frame number at (nearly) the same instant. [`FrameClock`] is polled
-//! from the fast tick interrupt; it extends the frame number to 32 bits and
-//! remembers when the current frame began so positions can be interpolated
-//! inside a frame.
+//! The host's 11-bit USB start-of-frame number, extended to 32 bits. Every
+//! board on the bus sees the same number once a millisecond.
 
 /// Frame numbers wrap at this value.
 pub const FRAME_MODULO: u16 = 2048;
 
-/// Nominal frame length.
 pub const FRAME_US: u32 = 1000;
 
 const FRAME_MASK: u16 = FRAME_MODULO - 1;
@@ -33,10 +26,7 @@ impl FrameClock {
         }
     }
 
-    /// Feed the current hardware frame number and microsecond timer.
-    ///
-    /// Must be called more often than once per frame; any number of missed
-    /// frames below [`FRAME_MODULO`] is still counted correctly.
+    /// Call faster than once a frame. Missed frames below [`FRAME_MODULO`] still count.
     pub fn update(&mut self, raw: u16, now_us: u32) {
         let raw = raw & FRAME_MASK;
         if !self.started {
@@ -54,29 +44,21 @@ impl FrameClock {
         }
     }
 
-    /// The 11-bit frame number as the host sees it.
     pub fn raw(&self) -> u16 {
         self.raw
     }
 
-    /// Frames counted since the clock started.
     pub fn extended(&self) -> u32 {
         self.extended
     }
 
-    /// Progress through the current frame as a 0..=65535 fraction.
-    ///
-    /// Saturates at the end of the frame, so a stalled bus (unplugged cable,
-    /// suspended host) holds the position instead of extrapolating.
+    /// 0..=65535 through the current frame. Saturates, so a stalled bus holds position.
     pub fn fraction(&self, now_us: u32) -> u16 {
         let elapsed = now_us.wrapping_sub(self.frame_start_us).min(FRAME_US - 1);
         ((elapsed << 16) / FRAME_US) as u16
     }
 
-    /// Extended frame number at which the host frame `target` will begin.
-    ///
-    /// Returns `None` when `target` is more than half the wrap period away,
-    /// which means the host picked a frame that has already passed.
+    /// `None` when `target` is more than half a wrap away: that frame has already passed.
     pub fn extend(&self, target: u16) -> Option<u32> {
         let ahead = (target & FRAME_MASK).wrapping_sub(self.raw) & FRAME_MASK;
         if ahead > FRAME_MODULO / 2 {

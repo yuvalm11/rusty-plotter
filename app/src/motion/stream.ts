@@ -2,11 +2,9 @@ import type { Vec2 } from "../geometry/vec";
 import type { Kinematics } from "./kinematics";
 import type { Trajectory } from "./planner";
 
-/** One sample per USB frame. */
 export const SAMPLE_PERIOD_S = 0.001;
 
-/** Largest change of the speed factor per sample: 0 to 100% in 0.4 s. */
-const SPEED_RAMP_PER_SAMPLE = 1 / 400;
+const SPEED_RAMP_PER_SAMPLE = 1 / 400; // 0 to 1 in 0.4 s
 
 export interface StreamSample {
   a: number;
@@ -16,17 +14,11 @@ export interface StreamSample {
   stroke: number;
 }
 
-/**
- * Samples a trajectory at 1 kHz with a time-warp factor. Lowering the speed
- * factor slows the whole trajectory down uniformly, so the path and corners
- * stay exactly the same; ramping it to zero is a smooth pause on the path.
- */
+/** 1 kHz samples. `setSpeed` warps time, so the path stays the same and 0 is a pause on it. */
 export class SampleStream {
   private time = 0;
   private speed: number;
   private targetSpeed: number;
-  /** Samples produced so far. */
-  count = 0;
   done = false;
 
   constructor(
@@ -38,13 +30,8 @@ export class SampleStream {
     this.targetSpeed = speed;
   }
 
-  /** Speed factor in [0, 1]; changes are ramped to keep acceleration bounded. */
   setSpeed(factor: number) {
     this.targetSpeed = Math.max(0, Math.min(1, factor));
-  }
-
-  get progress(): number {
-    return this.trajectory.duration === 0 ? 1 : this.time / this.trajectory.duration;
   }
 
   get elapsed(): number {
@@ -59,7 +46,6 @@ export class SampleStream {
     if (this.done) return null;
     const s = this.trajectory.sample(this.time);
     const [a, b] = this.kinematics.paperToMotors(s.position);
-    this.count++;
     if (this.time >= this.trajectory.duration) {
       this.done = true;
     } else {

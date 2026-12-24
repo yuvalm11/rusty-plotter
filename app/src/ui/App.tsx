@@ -52,7 +52,10 @@ export function App() {
   );
 
   useEffect(() => {
-    void act(() => machine.reconnect());
+    void act(async () => {
+      if (await machine.connectHost()) return;
+      await machine.reconnect();
+    });
     const onDisconnect = () => machine.log("A USB device was unplugged", "warn");
     navigator.serial?.addEventListener("disconnect", onDisconnect);
     return () => navigator.serial?.removeEventListener("disconnect", onDisconnect);
@@ -68,7 +71,6 @@ export function App() {
   const reach = useMemo(() => machine.kin.reachOnPaper(), [machine, config]);
   const park = useMemo(() => machine.kin.toPaper(config.park), [machine, config]);
 
-  // Drawing pipeline: place on paper, simplify, order to cut travel, join touching strokes.
   const strokes = useMemo(() => {
     if (!drawing) return [];
     const placed = drawing.exact ? drawing.paths : place(drawing.paths, paper, placement);
@@ -85,6 +87,7 @@ export function App() {
   const idle = m.activity === "idle";
   const canMove = m.ready && idle;
   const plotting = m.activity === "job";
+  const continuing = m.canContinue && machine.resumeMatches(strokes);
 
   const saveSettings = (next: MachineConfig) => {
     saveConfig(next);
@@ -129,7 +132,6 @@ export function App() {
     }
   };
 
-  // Keyboard: arrows jog (Shift for 5x), Space pauses, Escape stops.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if ((event.target as HTMLElement)?.closest("input, textarea, select")) return;
@@ -188,7 +190,11 @@ export function App() {
           })}
         </div>
         <div className="actions">
-          {machine.hasWebSerial ? (
+          {m.hosted ? (
+            <button onClick={() => act(() => machine.connectHost())} disabled={m.simulated}>
+              Reconnect
+            </button>
+          ) : machine.hasWebSerial ? (
             <button onClick={() => act(() => machine.connectSerial())} disabled={m.simulated}>
               Connect board…
             </button>
@@ -214,7 +220,7 @@ export function App() {
             paper={paper}
             reach={reach}
             strokes={deferredStrokes}
-            doneStrokes={job ? Math.max(0, job.stroke) : 0}
+            doneStrokes={job?.outcome === "done" ? deferredStrokes.length : job ? Math.max(0, job.stroke) : 0}
             showTravel={showTravel}
             position={m.position}
             penDown={m.penDown}
@@ -366,16 +372,23 @@ export function App() {
           <section className="panel plot">
             <h2>Plot</h2>
             {!plotting ? (
-              <button
-                className="primary big"
-                disabled={!canMove || !strokes.length || outside.length > 0}
-                onClick={() => {
-                  setPlotted(strokes);
-                  void act(() => machine.runJob(strokes));
-                }}
-              >
-                Start plot
-              </button>
+              <>
+                {continuing && (
+                  <button className="primary big" disabled={!canMove} onClick={() => void act(() => machine.continueJob())}>
+                    Continue
+                  </button>
+                )}
+                <button
+                  className={continuing ? "big" : "primary big"}
+                  disabled={!canMove || !strokes.length || outside.length > 0}
+                  onClick={() => {
+                    setPlotted(strokes);
+                    void act(() => machine.runJob(strokes));
+                  }}
+                >
+                  {continuing ? "Start over" : "Start plot"}
+                </button>
+              </>
             ) : (
               <div className="row">
                 <button className="big" onClick={() => (m.paused ? machine.resume() : machine.pause())}>
@@ -403,7 +416,7 @@ export function App() {
                 </div>
               </div>
             )}
-            <p className="hint">Space pauses on the path · Escape stops and lifts the pen</p>
+            <p className="hint">Space pauses on the path · Escape stops and lifts the pen · Continue picks up an unfinished plot</p>
           </section>
 
           <section className={`panel log ${logOpen ? "open" : ""}`}>

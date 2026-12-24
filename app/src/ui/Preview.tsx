@@ -5,7 +5,6 @@ interface Props {
   paper: Vec2;
   reach: Vec2[];
   strokes: Polyline[];
-  /** Strokes before this index are drawn. */
   doneStrokes: number;
   showTravel: boolean;
   position: Vec2 | null;
@@ -26,7 +25,6 @@ function strokesPath(strokes: Polyline[], from = 0, to = strokes.length): Path2D
   return path;
 }
 
-/** Paper, reachable area, drawing, progress, and the live pen position, in paper millimetres. */
 export function Preview({ paper, reach, strokes, doneStrokes, showTravel, position, penDown, outside, onPick }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [size, setSize] = useState<Vec2>([800, 600]);
@@ -39,7 +37,6 @@ export function Preview({ paper, reach, strokes, doneStrokes, showTravel, positi
     return () => observer.disconnect();
   }, []);
 
-  // Fit the paper and the reachable area into the canvas.
   const view = useMemo(() => {
     const xs = [0, paper[0], ...reach.map((p) => p[0])];
     const ys = [0, paper[1], ...reach.map((p) => p[1])];

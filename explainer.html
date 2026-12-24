@@ -1,0 +1,642 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Rusty Plotter — code map</title>
+    <style>
+      :root {
+        --bg: #f1f5f9;
+        --panel: #fff;
+        --text: #0f172a;
+        --muted: #64748b;
+        --border: #e2e8f0;
+        --accent: #2563eb;
+        --shared: #0f766e;
+        --fw: #c2410c;
+        --radius: 10px;
+        font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+        font-size: 15px;
+        color: var(--text);
+        background: var(--bg);
+      }
+      * { box-sizing: border-box; }
+      body { margin: 0; }
+      button, select { font: inherit; color: inherit; }
+      button { cursor: pointer; }
+      header {
+        display: flex;
+        justify-content: space-between;
+        gap: 24px;
+        align-items: flex-end;
+        padding: 22px 28px 16px;
+        background: var(--panel);
+        border-bottom: 1px solid var(--border);
+      }
+      h1 { margin: 0; font-size: 22px; letter-spacing: -0.02em; }
+      header p { margin: 4px 0 0; color: var(--muted); max-width: 640px; }
+      .kicker { margin: 0 0 2px; font-size: 12px; font-weight: 650; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+      .search {
+        width: 240px;
+        padding: 8px 10px;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        background: var(--bg);
+      }
+      .layout {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 380px;
+        gap: 16px;
+        padding: 16px 20px 28px;
+        align-items: start;
+      }
+      .columns { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+      .col {
+        background: transparent;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        min-width: 0;
+      }
+      .col h2 {
+        margin: 0;
+        padding: 0 2px;
+        font-size: 12px;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: var(--muted);
+      }
+      .col h2 span { display: block; margin-top: 2px; font-weight: 500; letter-spacing: 0; text-transform: none; }
+      .mod {
+        text-align: left;
+        width: 100%;
+        padding: 10px 12px;
+        border: 1px solid var(--border);
+        border-left-width: 3px;
+        border-radius: var(--radius);
+        background: var(--panel);
+      }
+      .mod b { display: block; font-size: 14px; }
+      .mod small { display: block; margin-top: 2px; color: var(--muted); line-height: 1.35; }
+      .mod code {
+        display: block;
+        margin-top: 4px;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 11px;
+        color: #475569;
+        word-break: break-all;
+      }
+      .mod.browser { border-left-color: var(--accent); }
+      .mod.jetson { border-left-color: var(--shared); }
+      .mod.board { border-left-color: var(--fw); }
+      .mod:hover { border-color: #cbd5e1; }
+      .mod.browser:hover { border-left-color: var(--accent); }
+      .mod.jetson:hover { border-left-color: var(--shared); }
+      .mod.board:hover { border-left-color: var(--fw); }
+      .mod.on { background: #eff6ff; border-color: var(--accent); }
+      .mod.jetson.on { background: #f0fdfa; border-color: var(--shared); }
+      .mod.board.on { background: #fff7ed; border-color: var(--fw); }
+      .mod.hot { box-shadow: inset 0 0 0 1px currentColor; }
+      .mod.browser.hot { color: #1e3a8a; }
+      .mod.jetson.hot { color: #115e59; }
+      .mod.board.hot { color: #9a3412; }
+      .mod.dim { opacity: 0.38; }
+      .mod[hidden] { display: none; }
+      .detail {
+        position: sticky;
+        top: 12px;
+        max-height: calc(100vh - 24px);
+        overflow: auto;
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 16px 16px 18px;
+        min-height: 280px;
+      }
+      .detail h3 { margin: 0 0 8px; font-size: 18px; }
+      .detail .path { margin: 0 0 10px; color: var(--muted); font-size: 13px; }
+      .detail p { margin: 0 0 10px; line-height: 1.5; }
+      .detail ul { margin: 0 0 12px; padding-left: 18px; }
+      .detail li { margin: 4px 0; line-height: 1.4; }
+      .files { display: flex; flex-direction: column; gap: 3px; margin: 8px 0 12px; }
+      .files code, .formula {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 12px;
+      }
+      .files code {
+        display: block;
+        padding: 3px 0;
+        color: #334155;
+      }
+      .formula {
+        display: block;
+        margin: 8px 0 12px;
+        padding: 8px 10px;
+        background: var(--bg);
+        border-radius: 8px;
+        line-height: 1.55;
+        white-space: pre-line;
+      }
+      .rel { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+      .detail button, .rel button, .steps button, .bar button, .sync button {
+        border: 1px solid var(--border);
+        background: #fff;
+        border-radius: 999px;
+        padding: 4px 10px;
+      }
+      .msg > button {
+        width: 100%;
+        text-align: left;
+        border: 0;
+        border-radius: 0;
+        padding: 8px 2px;
+        background: transparent;
+        display: flex;
+        gap: 8px;
+      }
+      .rel button:hover, .steps button:hover, .bar button:hover, .msg > button:hover { background: #f8fafc; }
+      .label { margin: 12px 0 6px; font-size: 12px; font-weight: 650; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+      .walk {
+        margin: 0 20px 20px;
+        padding: 12px 14px 14px;
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+      }
+      .bar { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+      .bar select, .bar button.tool { border-radius: 8px; border: 1px solid var(--border); background: #fff; padding: 6px 10px; }
+      .bar button.tool[aria-pressed="true"] { background: var(--text); color: #fff; border-color: var(--text); }
+      .bar .grow { flex: 1; }
+      .steps { display: flex; gap: 6px; overflow-x: auto; margin: 0; padding: 0; list-style: none; }
+      .steps button { white-space: nowrap; }
+      .steps button.on { background: var(--text); color: #fff; border-color: var(--text); }
+      .msg { border-top: 1px solid var(--border); }
+      .msg > button code { font-family: ui-monospace, Menlo, monospace; color: var(--muted); width: 38px; }
+      .msg .body { padding: 0 0 10px 46px; color: #334155; font-size: 14px; }
+      .msg .body p { margin: 0; }
+      .sync { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 10px 0; }
+      .sync div {
+        padding: 8px;
+        border-radius: 8px;
+        background: var(--bg);
+        text-align: center;
+        font-size: 13px;
+      }
+      .sync strong { display: block; font-size: 16px; }
+      .empty { color: var(--muted); padding: 12px 2px; }
+      @media (max-width: 980px) {
+        header { flex-direction: column; align-items: stretch; }
+        .search { width: 100%; }
+        .layout { grid-template-columns: 1fr; }
+        .columns { grid-template-columns: 1fr; }
+        .detail { position: static; order: -1; max-height: none; }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div>
+        <p class="kicker">rusty-plotter</p>
+        <h1>Code map</h1>
+        <p>The page plans the drawing. The Jetson holds the USB ports and forwards the bytes. Three XIAO boards play them, locked to the same USB frame number.</p>
+      </div>
+      <input class="search" type="search" placeholder="Filter modules or files" aria-label="Filter modules" />
+    </header>
+    <div class="layout">
+      <div class="columns" id="columns"></div>
+      <aside class="detail" id="detail" aria-live="polite"></aside>
+    </div>
+    <section class="walk" aria-label="Walk through a run">
+      <div class="bar">
+        <select id="which" aria-label="Which run to follow">
+          <option value="plot">Follow a plot</option>
+          <option value="connect">Follow the connection</option>
+          <option value="home">Follow homing</option>
+        </select>
+        <span class="grow"></span>
+        <button type="button" class="tool" id="wire">Wire messages</button>
+      </div>
+      <ol class="steps" id="steps"></ol>
+    </section>
+    <script>
+      const groups = [
+        ["browser", "Browser", "Chrome, on the computer you use"],
+        ["jetson", "Jetson", "the computer the boards plug into"],
+        ["board", "On each XIAO", "firmware, plus the crates it links"],
+      ];
+
+      const modules = [
+        {
+          id: "screen",
+          group: "browser",
+          where: "Chrome",
+          title: "Page",
+          line: "Buttons, preview, settings",
+          path: "app/src/ui",
+          files: ["app/index.html", "app/src/main.tsx", "app/src/ui/App.tsx", "app/src/ui/Preview.tsx", "app/src/ui/Settings.tsx", "app/src/ui/styles.css"],
+          uses: ["geometry", "machine"],
+          body: "App.tsx is the only place that handles clicks and keys. It turns a file into polylines, then calls Machine. It reads one snapshot for the pen position, the job, and the log. Preview.tsx draws the paper. Settings.tsx holds speeds, servo pulses, paper size, and the axis flips. Arrow keys jog, Space pauses, Escape stops.",
+        },
+        {
+          id: "geometry",
+          group: "browser",
+          where: "Chrome",
+          title: "Drawings",
+          line: "Files become millimetre polylines",
+          path: "app/src/geometry",
+          files: ["app/src/geometry/svg.ts", "app/src/geometry/trace.ts", "app/src/geometry/layout.ts", "app/src/geometry/optimize.ts", "app/src/geometry/calibration.ts", "app/src/geometry/prompt.ts", "app/src/geometry/vec.ts"],
+          tests: ["app/src/geometry/geometry.test.ts"],
+          uses: [],
+          body: "Nothing here talks to a board. svg.ts flattens curves. trace.ts turns a photo into outlines. layout.ts fits the art on the page. optimize.ts drops wiggles, shortens pen-up travel, and joins strokes that already touch. prompt.ts asks OpenAI for a picture, then the same tracer runs. The page calls these and passes the result to Machine.",
+        },
+        {
+          id: "planner",
+          group: "browser",
+          where: "Chrome",
+          title: "Motion",
+          line: "A path becomes one sample per millisecond",
+          path: "app/src/motion",
+          files: ["app/src/motion/planner.ts", "app/src/motion/stream.ts", "app/src/motion/kinematics.ts", "app/src/motion/config.ts"],
+          tests: ["app/src/motion/motion.test.ts"],
+          uses: [],
+          body: "Machine calls this. planner.ts writes a job as travel, pen down, draw, pen up, and park, then gives each segment a trapezoid and slows corners. stream.ts walks that plan once per millisecond. kinematics.ts converts a paper point into the two motor counts. config.ts is the saved machine setup. A speed change warps time along the same path. Pause is speed 0.",
+          formula: "a = (x + sinθ·y) / 2\nb = (x − sinθ·y) / 2\nrevolutions, × 102400 counts",
+        },
+        {
+          id: "machine",
+          group: "browser",
+          where: "Chrome",
+          title: "Machine",
+          line: "What the buttons call",
+          path: "app/src/device/machine.ts",
+          files: ["app/src/device/machine.ts"],
+          tests: ["app/src/device/machine.test.ts"],
+          uses: ["planner", "stream", "simulator"],
+          body: "The page's only object for the hardware. It connects, homes, jogs, plots, pauses, and continues a plot that stopped. Stop and a fault both lift the pen and remember the stroke, so Continue can travel back to that point. Homing's Y correction uses tan of the arm angle; drawing uses sin. Plot the calibration square and adjust the angle until it measures 100 × 100 mm.",
+        },
+        {
+          id: "stream",
+          group: "browser",
+          where: "Chrome",
+          title: "Streamer",
+          line: "Keeps all three boards fed",
+          path: "app/src/device",
+          files: ["app/src/device/runner.ts", "app/src/device/board.ts", "app/src/device/transport.ts", "app/src/device/socket.ts"],
+          uses: ["jsproto", "host"],
+          body: "runner.ts halts the boards, preloads 800 samples, and starts all three at motor A's USB frame plus 120. It then keeps about 900 samples ahead. board.ts frames one board's bytes and matches replies. transport.ts is Web Serial, used when the boards are plugged into this computer. socket.ts is the WebSocket used when the Jetson owns the ports. Status every 20 ms pumps the stream. A board silent for 600 ms aborts the run.",
+        },
+        {
+          id: "simulator",
+          group: "browser",
+          where: "Chrome",
+          title: "Simulator",
+          line: "Same bytes, no hardware",
+          path: "app/src/device/simulator.ts",
+          files: ["app/src/device/simulator.ts"],
+          uses: ["jsproto"],
+          body: "Three fake boards on one frame clock, behind the same Transport interface as a real port. The buffer matches the firmware: in-order samples, a jump limit, underrun if the page falls behind. The Simulator button and the machine tests use it. It is a TypeScript copy of the channel, not the Rust crate.",
+        },
+        {
+          id: "jsproto",
+          group: "browser",
+          where: "Chrome",
+          title: "Protocol, TypeScript",
+          line: "The bytes the page sends",
+          path: "app/src/protocol",
+          files: ["app/src/protocol/messages.ts", "app/src/protocol/framing.ts"],
+          tests: ["app/src/protocol/protocol.test.ts"],
+          uses: ["protocol"],
+          body: "messages.ts and framing.ts must encode the same bytes as crates/protocol. A frame is COBS(payload ++ crc16) and a trailing zero. The tests check docs/protocol-vectors.txt, the same file the Rust tests check. Change a message in both places, then regenerate the vectors.",
+        },
+        {
+          id: "host",
+          group: "jetson",
+          where: "Jetson, Node",
+          title: "Host",
+          line: "Serves the page and owns the USB ports",
+          path: "app/server/host.mjs",
+          files: ["app/server/host.mjs"],
+          uses: ["link"],
+          body: "One Node process. It serves the built page from app/dist and opens a WebSocket per board at /serial/motor_a, /serial/motor_b, and /serial/pen. Each socket is a raw pipe to that board's /dev/serial/by-id tty. It does not plan and does not decode the stream. It keeps the tty open across a refresh. When the last page closes it waits 1.5 s, then sends Halt and turns the motor coils off. systemd unit rusty-plotter.service runs it on port 8090.",
+        },
+        {
+          id: "protocol",
+          group: "board",
+          where: "Compiled into each board",
+          title: "Protocol crate",
+          line: "The bytes the boards accept",
+          path: "crates/protocol",
+          files: ["crates/protocol/src/lib.rs", "crates/protocol/src/framing.rs", "docs/protocol.md", "docs/protocol-vectors.txt"],
+          uses: [],
+          body: "no_std, linked into the firmware. Same frame as the TypeScript copy: COBS, CRC-16, a message id, little-endian fields. It does not know about motors. docs/protocol.md is the write-up.",
+        },
+        {
+          id: "channel",
+          group: "board",
+          where: "Compiled into each board",
+          title: "Playback",
+          line: "The 1024-sample buffer",
+          path: "crates/motion-core/src/channel.rs",
+          files: ["crates/motion-core/src/channel.rs"],
+          uses: [],
+          body: "One sample per USB frame. Sample k is the position at the start of frame start+k. tick() interpolates toward sample k+1. Samples must arrive in order, fit in 1024, and stay within max_step of the previous one (4096 counts on a motor, 1 on the pen). Running past the last sample without Finish is an underrun. A fault holds position until Halt.",
+        },
+        {
+          id: "clock",
+          group: "board",
+          where: "Compiled into each board",
+          title: "Frame clock",
+          line: "The shared USB timebase",
+          path: "crates/motion-core/src/clock.rs",
+          files: ["crates/motion-core/src/clock.rs"],
+          uses: [],
+          body: "The USB host sends an 11-bit start-of-frame number to every full-speed device once a millisecond. Each board extends that to 32 bits. The three boards agree on when sample k starts only if they are on the same USB bus. A start frame more than half a wrap in the past is rejected.",
+        },
+        {
+          id: "coils",
+          group: "board",
+          where: "Compiled into each motor board",
+          title: "Coil output",
+          line: "Phase counts to A4950 PWM",
+          path: "crates/motion-core/src/lib.rs",
+          files: ["crates/motion-core/src/lib.rs", "crates/motion-core/build.rs"],
+          uses: [],
+          body: "102400 counts per revolution, 2048 per electrical cycle. build.rs writes the half-wave sine table. phase_output() turns a count and a current (0..1024) into two coil duties and directions.",
+        },
+        {
+          id: "penmodel",
+          group: "board",
+          where: "Compiled into the pen board",
+          title: "Pen model",
+          line: "Servo timing, no pins",
+          path: "crates/motion-core/src/pen.rs",
+          files: ["crates/motion-core/src/pen.rs"],
+          uses: [],
+          body: "Lowering runs the servo for a fixed time. Raising runs until the up switch closes, or faults on timeout. Default pulses: stop 1472 µs, raise 1368, lower 1523. The board starts by raising.",
+        },
+        {
+          id: "link",
+          group: "board",
+          where: "Each XIAO",
+          title: "USB link",
+          line: "Serial in, status out, the tick",
+          path: "firmware/board",
+          files: ["firmware/board/src/lib.rs", "firmware/board/src/link.rs", "firmware/board/src/tick.rs", "firmware/board/src/pixel.rs"],
+          uses: ["protocol", "clock"],
+          body: "Shared by the motor and pen programs. CDC serial, VID 0x1209 PID 0x0001. link.rs decodes commands and sends status every 20 ms. tick.rs is TIMER alarm 1, because alarm 0 belongs to embassy. Motors tick every 50 µs, the pen every 250 µs. pixel.rs blinks the underside NeoPixel: GPIO11 power, GPIO12 data.",
+        },
+        {
+          id: "motors",
+          group: "board",
+          where: "Two XIAO boards",
+          title: "Motor boards",
+          line: "motor-a and motor-b",
+          path: "firmware/stepper",
+          files: ["firmware/stepper/src/lib.rs", "firmware/stepper/src/bin/motor-a.rs", "firmware/stepper/src/bin/motor-b.rs"],
+          uses: ["link", "channel", "coils"],
+          body: "Same program, role chosen by which binary was flashed. Two A4950 coils and a limit switch on GPIO26 that reads high when hit. SetCurrent turns the coils on. SetLimitHalt makes a switch closure a Limit fault during a move, which is how homing finds the ends. The boards do not talk to each other.",
+        },
+        {
+          id: "penboard",
+          group: "board",
+          where: "One XIAO",
+          title: "Pen board",
+          line: "Servo and the up switch",
+          path: "firmware/pen/src/main.rs",
+          files: ["firmware/pen/src/main.rs"],
+          uses: ["link", "channel", "penmodel"],
+          body: "The stream is 0 or 1. The servo moves only when that value changes, so a stream that is holding still does not override a direct pen command. Servo PWM is GPIO3. The up switch is GPIO26, active low. The pulse width in microseconds is the PWM compare value.",
+        },
+      ];
+
+      const walks = {
+        plot: [
+          { title: "Read", modules: ["screen", "geometry"], text: "The screen takes an SVG, an image, the calibration pattern, or a generated picture. SVG paths are flattened to polylines. An image is traced into outlines. Nothing is in machine coordinates yet." },
+          { title: "Place", modules: ["screen", "geometry"], text: "place() rotates and scales the art inside the margins. cleanup() simplifies it. order() picks the next stroke, and which end to start at, to cut pen-up travel. merge() keeps the pen down across a gap under 0.15 mm. The size and margin sliders rerun this." },
+          { title: "Plan", modules: ["machine", "planner"], text: "jobSteps() writes the job as travel to the start, pen down, the stroke, pen up, and a return to park. plan() sets a corner speed at each joint and a trapezoid on each segment. A pen change is a dwell, so the carriages are stopped while the servo moves." },
+          { title: "Sample", modules: ["planner", "machine"], text: "SampleStream steps the plan every millisecond and converts the pen position to motor counts with the formula in the planner card. The pen channel gets 0 or 1. The speed slider scales how fast plan-time advances. Pause sets that scale to 0, and it ramps, so the pen slows down on the path." },
+          { title: "Stream", modules: ["stream", "jsproto", "host", "protocol"], text: "runner.ts sends the same sample index to both motors and the pen. It preloads 800 samples, reads motor A's frame, and sends Start for frame+120. Later status reports top the buffers up to about 900 ahead. On this machine those bytes go over a WebSocket to host.mjs, which copies them onto the tty. Plugged straight into the computer running Chrome, transport.ts writes them with Web Serial and the Jetson is not involved." },
+          { title: "Play", modules: ["clock", "channel", "link", "motors", "penboard"], text: "Each board reads the USB frame number. They agree on when sample k starts only because they are on the same USB bus. They do not talk to each other. The tick interrupt fills in the motion between samples.", demo: true },
+          { title: "Drive", modules: ["coils", "motors", "penmodel", "penboard"], text: "A motor board turns the interpolated count into two coil PWM duties. The pen board runs the servo only when the sample flips between up and down. Finish lets the boards stop on the last sample. Stop, or a buffer underrun, lifts the pen. Continue plans again from that point on the drawing." },
+        ],
+        connect: [
+          { title: "Open", modules: ["host", "screen"], text: "Chrome on your computer loads http://100.114.228.53:8090. host.mjs serves the built page from app/dist. The boards are not visible to that Chrome. Web Serial can only see USB ports on the computer running the browser." },
+          { title: "Sockets", modules: ["screen", "machine", "stream", "host"], text: "The page fetches /api/host. The answer is the three ids motor_a, motor_b, and pen. socket.ts then opens /serial/<id> for each. Those are WebSockets. The bytes on them are the same frames a serial port would carry." },
+          { title: "Ports", modules: ["host", "link"], text: "host.mjs finds each board under /dev/serial/by-id and opens the tty. It stays open across a refresh. Messages that arrive before the tty is ready are queued, then written. Bytes coming back are forwarded only to the page that currently holds that socket." },
+          { title: "Hello", modules: ["stream", "jsproto", "link", "protocol"], text: "board.ts sends Hello. link.rs answers Info: protocol version, role, firmware. The page will not jog or plot until all three have answered. Connecting also sends SetCurrent, which turns the motor coils on at the configured fraction of full current." },
+          { title: "Close", modules: ["host", "motors"], text: "Closing the page drops the sockets. If nothing reconnects within 1.5 s, host.mjs sends Halt and SetCurrent 0, so the coils release. A reload inside that window cancels it, and the new page turns the coils back on." },
+        ],
+        home: [
+          { title: "Lift", modules: ["machine", "penboard"], text: "Homing needs all three boards. If the pen is down, it is raised before anything moves. The activity stays \"homing\" while the legs of the seek run as ordinary streamed moves." },
+          { title: "Switch A", modules: ["machine", "stream", "motors"], text: "Motor A is set to fault if its switch closes. The machine then streams a move toward −X. A Limit fault from motor A is success. Finishing the move without the switch is a failure. The flag is cleared afterwards." },
+          { title: "Switch B", modules: ["machine", "motors"], text: "The arm backs away from switch A, then seeks +X until motor B's switch closes. The two hit positions give the measured span." },
+          { title: "Origin", modules: ["machine", "planner"], text: "The span is compared with homeSpan. Half the error recenters the arm. The Y part of that correction divides by tan of the arm angle. Drawing math multiplies Y by sin of the same angle. Both motors then receive SetPosition for the configured home, which does not move them." },
+        ],
+      };
+
+      const messages = [
+        ["→", "01", "Hello", "No body. The board answers with Info."],
+        ["→", "02", "GetStatus", "Ask for a status now. Boards also send status every 20 ms on their own."],
+        ["→", "10", "Samples", "first: u32, count: u8 (at most 64), then that many i32 values. Motor counts, or 0/1 for the pen. first must be the next index the board expects."],
+        ["→", "11", "Start", "frame: u16, the 11-bit USB frame at which sample 0 plays. The same value goes to all three boards."],
+        ["→", "12", "Finish", "No more samples. The board stops on the last one and returns to idle."],
+        ["→", "13", "Halt", "Stop now, hold position, drop the buffer, clear a fault."],
+        ["→", "20", "SetPosition", "position: i32. Rebase the current position. Only while idle, with nothing buffered."],
+        ["→", "21", "SetCurrent", "amplitude: u16. 0 is coils off, 1024 is full scale. Motor boards only."],
+        ["→", "22", "SetLimitHalt", "enabled: u8. If set, the limit switch during a move is a Limit fault. Used by homing."],
+        ["→", "30", "SetPen", "down: u8. Move the pen now. Refused while a stream is armed or running. Pen board only."],
+        ["→", "31", "PenConfig", "Five u16s: stop, raise, and lower pulse widths in µs, lower time in ms, raise timeout in ms."],
+        ["→", "7F", "Bootloader", "Reboot into the RP2040 USB drive so new firmware can be copied on."],
+        ["←", "81", "Info", "protocol, role (1 A, 2 B, 3 pen), firmware major.minor, buffer capacity."],
+        ["←", "82", "Status", "state, fault, USB frame, cursor, received, position, free space, flags. 20 bytes plus a pad. State is idle, armed, running, or faulted."],
+        ["←", "83", "Nack", "The command id and a reason: busy, malformed, unsupported, late start, or a bad CRC."],
+      ];
+
+      const byId = Object.fromEntries(modules.map((m) => [m.id, m]));
+      const usedBy = {};
+      for (const m of modules) for (const id of m.uses) (usedBy[id] ??= []).push(m.id);
+
+      let selected = null;
+      let walk = "plot";
+      let step = null;
+      let wire = false;
+      let openMsg = null;
+      let frame = 1000;
+      const query = document.querySelector(".search");
+
+      function el(tag, attrs, children) {
+        const node = document.createElement(tag);
+        for (const [key, value] of Object.entries(attrs || {})) {
+          if (key === "class") node.className = value;
+          else if (key.startsWith("on")) node.addEventListener(key.slice(2), value);
+          else if (value != null) node.setAttribute(key, value);
+        }
+        for (const child of children || []) node.append(child);
+        return node;
+      }
+      const t = (s) => document.createTextNode(s);
+
+      function highlighted() {
+        if (selected) return new Set([selected, ...byId[selected].uses, ...(usedBy[selected] || [])]);
+        if (step != null) return new Set(walks[walk][step].modules);
+        return null;
+      }
+
+      function drawMap() {
+        const root = document.getElementById("columns");
+        root.replaceChildren();
+        const q = query.value.trim().toLowerCase();
+        const hi = highlighted();
+        for (const [id, title, note] of groups) {
+          const col = el("section", { class: "col" }, [
+            el("h2", {}, [t(title + " "), el("span", {}, [t(note)])]),
+          ]);
+          for (const m of modules.filter((m) => m.group === id)) {
+            const blob = (m.title + " " + m.line + " " + m.path + " " + m.files.join(" ")).toLowerCase();
+            const hot = hi && hi.has(m.id);
+            const btn = el("button", {
+              class: `mod ${m.group}${m.id === selected ? " on" : ""}${hot && m.id !== selected ? " hot" : ""}${hi && !hot ? " dim" : ""}`,
+              type: "button",
+              onclick: () => {
+                selected = m.id;
+                wire = false;
+                draw();
+                if (window.matchMedia("(max-width: 980px)").matches) document.getElementById("detail").scrollIntoView({ block: "start" });
+              },
+            }, [el("b", {}, [t(m.title)]), el("small", {}, [t(m.line)]), el("code", {}, [t(m.path)])]);
+            if (q && !blob.includes(q)) btn.hidden = true;
+            col.append(btn);
+          }
+          root.append(col);
+        }
+      }
+
+      function chip(id) {
+        return el("button", { type: "button", onclick: () => { selected = id; wire = false; draw(); } }, [t(byId[id].title)]);
+      }
+
+      function drawDetail() {
+        const root = document.getElementById("detail");
+        root.replaceChildren();
+        if (wire) {
+          root.append(el("h3", {}, [t("Wire messages")]));
+          root.append(el("p", { class: "path" }, [t("COBS(payload ++ crc16) ++ 0x00. Id byte, then little-endian fields.")]));
+          messages.forEach((msg, i) => {
+            const [dir, id, name, body] = msg;
+            const item = el("div", { class: "msg" }, [
+              el("button", { type: "button", onclick: () => { openMsg = openMsg === i ? null : i; drawDetail(); } }, [
+                el("code", {}, [t(id)]),
+                t(dir + "  " + name),
+              ]),
+            ]);
+            if (openMsg === i) item.append(el("div", { class: "body" }, [el("p", {}, [t(body)])]));
+            root.append(item);
+          });
+          return;
+        }
+        if (selected) {
+          const m = byId[selected];
+          root.append(el("p", { class: "kicker" }, [t(m.where)]));
+          root.append(el("h3", {}, [t(m.title)]));
+          root.append(el("p", {}, [t(m.body)]));
+          if (m.formula) root.append(el("code", { class: "formula" }, [t(m.formula)]));
+          root.append(el("div", { class: "label" }, [t("Files")]));
+          root.append(el("div", { class: "files" }, m.files.map((f) => el("code", {}, [t(f)]))));
+          if (m.tests) {
+            root.append(el("div", { class: "label" }, [t("Tests")]));
+            root.append(el("div", { class: "files" }, m.tests.map((f) => el("code", {}, [t(f)]))));
+          }
+          const rel = [...m.uses, ...(usedBy[m.id] || [])];
+          if (rel.length) {
+            root.append(el("div", { class: "label" }, [t("Connected to")]));
+            root.append(el("div", { class: "rel" }, rel.map(chip)));
+          }
+          if (step != null && walks[walk][step].modules.includes(m.id)) {
+            root.append(el("div", { class: "label" }, [t("In this step")]));
+            root.append(el("button", { type: "button", onclick: () => { selected = null; draw(); } }, [t(walks[walk][step].title + " — show the step")]));
+          }
+          return;
+        }
+        if (step != null) {
+          const s = walks[walk][step];
+          const walkName = walk === "plot" ? "Plot" : walk === "connect" ? "Connection" : "Homing";
+          root.append(el("p", { class: "kicker" }, [t(walkName + " · step " + (step + 1))]));
+          root.append(el("h3", {}, [t(s.title)]));
+          root.append(el("p", {}, [t(s.text)]));
+          if (s.demo) {
+            const box = el("div", { class: "sync" });
+            const k = frame - 1000;
+            for (const name of ["Motor A", "Motor B", "Pen"]) {
+              box.append(el("div", {}, [t(name), el("strong", {}, [t("sample " + k)])]));
+            }
+            root.append(el("p", { class: "path" }, [t("USB frame " + frame + " on all three boards")]));
+            root.append(box);
+            root.append(el("button", { type: "button", onclick: () => { frame += 1; drawDetail(); } }, [t("Next frame")]));
+          }
+          root.append(el("div", { class: "label" }, [t("Modules in this step")]));
+          root.append(el("div", { class: "rel" }, s.modules.map(chip)));
+          return;
+        }
+        root.append(el("h3", {}, [t("Who runs where")]));
+        root.append(el("p", {}, [t("Chrome plans the drawing and sends positions. The Jetson only serves the page and copies bytes to the USB ports. Each XIAO plays its own stream. The boards do not talk to each other.")]));
+        root.append(el("div", { class: "label" }, [t("A sample, in order")]));
+        root.append(el("div", { class: "files" }, [
+          "app/src/ui/App.tsx calls Machine.runJob",
+          "app/src/motion/planner.ts and stream.ts make one position per millisecond",
+          "app/src/device/runner.ts frames it in app/src/protocol",
+          "app/src/device/socket.ts writes a WebSocket, or transport.ts writes Web Serial",
+          "app/server/host.mjs copies the bytes to /dev/serial/by-id",
+          "firmware/board/src/link.rs unpacks the frame",
+          "firmware/stepper and firmware/pen play it",
+        ].map((f) => el("code", {}, [t(f)]))));
+        root.append(el("p", {}, [t("Click a module, or follow a plot or the connection along the bottom.")]));
+      }
+
+      function drawSteps() {
+        const list = document.getElementById("steps");
+        list.replaceChildren();
+        walks[walk].forEach((s, i) => {
+          list.append(el("li", {}, [
+            el("button", {
+              type: "button",
+              class: i === step ? "on" : "",
+              onclick: () => { step = i; selected = null; wire = false; draw(); },
+            }, [t((i + 1) + "  " + s.title)]),
+          ]));
+        });
+        document.getElementById("wire").setAttribute("aria-pressed", wire ? "true" : "false");
+      }
+
+      function draw() {
+        drawMap();
+        drawDetail();
+        drawSteps();
+      }
+
+      document.getElementById("which").addEventListener("change", (e) => {
+        walk = e.target.value;
+        step = null;
+        selected = null;
+        wire = false;
+        draw();
+      });
+      document.getElementById("wire").addEventListener("click", () => {
+        wire = !wire;
+        if (wire) selected = null;
+        draw();
+      });
+      query.addEventListener("input", drawMap);
+      document.addEventListener("keydown", (e) => {
+        if (e.target.closest("input, select")) return;
+        if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+        const n = walks[walk].length;
+        step = step == null ? 0 : (step + (e.key === "ArrowRight" ? 1 : n - 1)) % n;
+        selected = null;
+        wire = false;
+        draw();
+      });
+
+      draw();
+    </script>
+  </body>
+</html>

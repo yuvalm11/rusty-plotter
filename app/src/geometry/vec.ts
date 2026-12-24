@@ -34,7 +34,6 @@ export function bounds(paths: Polyline[]): Bounds | null {
   return minX === Infinity ? null : { minX, minY, maxX, maxY };
 }
 
-/** Even-odd point-in-polygon test. */
 export function insidePolygon(p: Vec2, polygon: Vec2[], tolerance = 1e-6): boolean {
   let inside = false;
   for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {

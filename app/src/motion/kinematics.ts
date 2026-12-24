@@ -27,7 +27,6 @@ export class Kinematics {
     this.signB = config.invertB ? -1 : 1;
   }
 
-  /** Machine coordinates to motor positions (fractional counts). */
   toMotors([x, y]: Vec2): Vec2 {
     const c = this.countsPerMm / 2;
     return [this.signA * c * (x + this.k * y), this.signB * c * (x - this.k * y)];
@@ -39,7 +38,6 @@ export class Kinematics {
     return [(sa + sb) / this.countsPerMm, (sa - sb) / (this.countsPerMm * this.k)];
   }
 
-  /** Machine coordinates to paper coordinates as shown in the app (y down). */
   toPaper([x, y]: Vec2): Vec2 {
     const { paperWidth: w, paperHeight: h, flipX, flipY } = this.config;
     return [flipX ? w - x : x, flipY ? h - y : y];
@@ -57,7 +55,6 @@ export class Kinematics {
     return this.toPaper(this.fromMotors(m));
   }
 
-  /** The reachable area in paper coordinates. */
   reachOnPaper(): Vec2[] {
     return this.config.reach.map((p) => this.toPaper(p));
   }

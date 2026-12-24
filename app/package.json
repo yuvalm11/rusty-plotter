@@ -7,13 +7,15 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
+    "host": "node server/host.mjs",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "svgpath": "^2.7.3"
+    "svgpath": "^2.7.3",
+    "ws": "^8.18.3"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
